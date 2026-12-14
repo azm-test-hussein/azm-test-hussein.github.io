@@ -476,6 +476,12 @@ export function normalizeEngineState(v) {
     ...(plain(o.exclusionResolutions) ? { exclusionResolutions: Object.fromEntries(Object.entries(o.exclusionResolutions).filter(([k, x]) => typeof k === 'string' && k.length <= 200 && plain(x)).slice(0, 200)) } : {}),
   };
 }
+/** Schlüsselreihenfolge-unabhängig (Server-JSONB ordnet Schlüssel um). @param {any} v @returns {string} */
+function canonKey(v) {
+  if (Array.isArray(v)) return `[${v.map(canonKey).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonKey(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
 /** P7: zwei Engine-Zustände zusammenführen. Plan/Version: höhere Planversion (Serverautorität entscheidet beim nächsten Abruf);
  * Ereignisse je ID vereinigt (gleiche ID: höhere Revision, sonst beide Fassungen bleiben für die Konfliktprüfung der Engine). @param {any} a @param {any} b */
 export function mergeEngineState(a, b) {
@@ -483,7 +489,7 @@ export function mergeEngineState(a, b) {
   const [hi, lo] = y.planVersion >= x.planVersion ? [y, x] : [x, y];
   const union = (/** @type {any[]} */ l1, /** @type {any[]} */ l2, /** @type {string} */ idKey) => {
     const seen = new Set(); const out = [];
-    for (const e of [...l1, ...l2]) { const k = JSON.stringify(e); if (!seen.has(k)) { seen.add(k); out.push(e); } }
+    for (const e of [...l1, ...l2]) { const k = canonKey(e); if (!seen.has(k)) { seen.add(k); out.push(e); } }
     return out.sort((p, q) => String(p[idKey]).localeCompare(String(q[idKey])));
   };
   // Zuordnungen je Name: die jüngere Bestätigung (at) gewinnt.

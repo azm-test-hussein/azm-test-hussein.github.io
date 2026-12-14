@@ -24,7 +24,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.1';
+const VERSION = '2.0-beta.2';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -310,7 +310,7 @@ function renderAuth() {
       field('Name', name), h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Geschlecht'), gWrap), field('E-Mail', email), field('Passwort', pw), field('Einladungscode', invite), msg, btn),
     h('button', { class: 'btn ghost block', onclick: () => { authMode = 'login'; render(); } }, 'Ich habe schon ein Konto'));
   }
-  page.append(installHint());
+  const hint = installHint(); if (hint) page.append(hint);
   return page;
 }
 
@@ -422,7 +422,7 @@ function renderHome() {
   page.append(B.homeCard() || '');
   page.append(suppToday());
   page.append(bodyweightCard());
-  page.append(installHint());
+  const hint = installHint(); if (hint) page.append(hint);
   const rest = h('div', { class: 'home-rest' });
   while (head.nextSibling) rest.append(head.nextSibling);
   page.append(rest);
@@ -1639,7 +1639,7 @@ function renderSettings() {
     h('button', { class: 'btn danger block', 'data-code': 'RESET_CONTEXT', onclick: openResetDialog }, 'Lokale App-Daten zurücksetzen')));
   if (C.user) page.append(privacyCard());
   if (BETA_TOOLS) page.append(betaCard());
-  page.append(installHint());
+  const hint = installHint(); if (hint) page.append(hint);
   page.append(aboutCard());
   // Release 2.0: technische Anzeige (Viewport-Maße) entfernt; nur noch die Version.
   page.append(h('p', { class: 'small muted center' }, `AZM ${VERSION}`));

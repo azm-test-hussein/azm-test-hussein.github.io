@@ -117,6 +117,12 @@ export function validateExposure(x) {
  * Gelöschte Expositionen (deleted:true) entfallen. Eingaben werden nicht verändert.
  * @param {any[]} list
  */
+/** Schlüsselreihenfolge-unabhängiger Vergleich (Server-JSONB ordnet Schlüssel um; gleicher Inhalt ≠ Konflikt). @param {any} v @returns {string} */
+function canon(v) {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
 export function dedupeExposures(list) {
   /** @type {Map<string, any>} */ const byId = new Map();
   /** @type {string[]} */ const conflicts = []; let duplicates = 0;
@@ -125,7 +131,7 @@ export function dedupeExposures(list) {
     const prev = byId.get(x.exposureId);
     if (!prev) { byId.set(x.exposureId, x); continue; }
     const rx = x.revision ?? 1; const rp = prev.revision ?? 1;
-    if (JSON.stringify(prev) === JSON.stringify(x)) { duplicates++; continue; }
+    if (canon(prev) === canon(x)) { duplicates++; continue; }
     if (rx === rp) { if (!conflicts.includes(x.exposureId)) conflicts.push(x.exposureId); continue; }
     if (rx > rp) byId.set(x.exposureId, x);
   }
