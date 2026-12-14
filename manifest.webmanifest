@@ -1,0 +1,30 @@
+{
+  "name": "AZM Test",
+  "short_name": "AZM Test",
+  "lang": "de",
+  "id": "./?azm=beta",
+  "description": "Trainings-App: Gewichte und Wiederholungen mit einem Tipp erfassen.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ebe2d8",
+  "theme_color": "#4a3122",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

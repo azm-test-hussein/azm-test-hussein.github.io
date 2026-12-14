@@ -1,0 +1,26 @@
+# ERZEUGT von scripts/build-beta.mjs – AZM Staging: Edge Functions deployen (nur Projekt qecvcawjdsbxmzbkfqzt).
+name: Staging-Functions deployen
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: qecvcawjdsbxmzbkfqzt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - name: Sicherung – niemals Produktion, kein echter KI-Schlüssel
+        run: |
+          test "$PROJECT_REF" != "cfhonrfvwswotgcniots" || { echo "ABBRUCH: Produktivprojekt"; exit 1; }
+          if supabase secrets list --project-ref "$PROJECT_REF" | grep -q ANTHROPIC_API_KEY; then echo "ABBRUCH: ANTHROPIC_API_KEY ist im Staging gesetzt – bitte entfernen (Testversion nur simuliert)"; exit 1; fi
+      - name: Staging-Einstellungen (simulierte KI, Coach-Server an, Kontolöschung an)
+        run: supabase secrets set --project-ref "$PROJECT_REF" AZM_AI_TRANSPORT=simulated AI_COACH_SERVER_ENABLED=true AZM_ACCOUNT_DELETE_ENABLED=true AZM_AI_MODEL=claude-sonnet-5-5 AZM_AI_MONTHLY_BUDGET_USD=20 AZM_AI_BUDGET_WARN_RATIO=0.5
+      - name: Functions deployen
+        run: |
+          for f in analyze-food generate-plan ai-coach push delete-account; do supabase functions deploy "$f" --project-ref "$PROJECT_REF"; done
+          supabase functions deploy reminders --project-ref "$PROJECT_REF" --no-verify-jwt
