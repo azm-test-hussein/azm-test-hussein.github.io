@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.5';
+const VERSION = '2.0-beta.6';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -393,7 +393,7 @@ function renderHome() {
     // Übernommener Engine-Plan gilt auch auf der Startseite (wie im Coach). Gestartet wird die Aufzeichnung; die
     // Engine ordnet sie danach der Einheit zu. Der App-Wochenplan bleibt als Vorlage unter „Extra oder Cardio“.
     const nextTxt = ep.next ? `Als Nächstes: ${S.WEEKDAYS[ep.nextWeekday]} – ${sessionLabel(ep.next)}` : null;
-    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); S.startRecording(sessionLabel(s)); openIdx = 0; go('#/training'); });
+    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); withCheckin(() => { if (!state.active) S.startRecording(sessionLabel(s)); openIdx = 0; go('#/training'); }); });
     const info = (/** @type {any} */ s) => { const m = ep.minutes(s); const n = Array.isArray(s.exercises) ? s.exercises.length : 0; return `${n} Übungen${m ? ` · ca. ${m} Min` : ''}`; };
     if (plan.doneToday) put(hero('Heute · erledigt ✓', plan.doneToday.dayName, nextTxt, 'Extra', chooseDay));
     else if (ep.today) put(hero(`Heute · ${S.WEEKDAYS[S.weekdayIndex()]}`, sessionLabel(ep.today), info(ep.today), 'Los geht\'s', rec(ep.today),
@@ -407,13 +407,13 @@ function renderHome() {
   } else if (plan.restToday) {
     put(hero(plan.moved ? 'Heute · verschoben' : 'Heute · Ruhetag', 'Ruhetag 😴',
       plan.next ? `Als Nächstes: ${S.WEEKDAYS[plan.nextWeekday]} – ${plan.next.name}` : null,
-      plan.next ? 'Trainieren' : 'Extra', plan.next ? fresh(() => start(plan.next.id)) : chooseDay,
+      plan.next ? 'Trainieren' : 'Extra', plan.next ? fresh(() => withCheckin(() => start(plan.next.id))) : chooseDay,
       plan.moved && link('↩ Verschieben rückgängig', () => { S.resetDay(new Date()); if (plan.next && S.isMoved(plan.nextDate)) S.resetDay(plan.nextDate); render(); }),
       plan.next && link('Extra oder Cardio', chooseDay)));
   } else if (plan.today) {
     const n = plan.today.items.length;
     put(hero(plan.moved ? 'Heute · verschoben' : `Heute · ${S.WEEKDAYS[S.weekdayIndex()]}`, plan.today.name,
-      `${n} Übungen · ca. ${mins(plan.today)} Min`, 'Los geht\'s', fresh(() => start(plan.today.id)),
+      `${n} Übungen · ca. ${mins(plan.today)} Min`, 'Los geht\'s', fresh(() => withCheckin(() => start(plan.today.id))),
       link('Verschieben', () => moveDialog(new Date())), link('Extra oder Cardio', chooseDay)));
   } else {
     put(hero('Heute', 'Noch kein Plan', 'Dein Plan hat noch keine Trainingstage.', 'Plan', () => go('#/plan')));
@@ -546,6 +546,16 @@ function startCardio() {
   openIdx = 0;
   go('#/training');
   return true;
+}
+
+/** Beim Trainingsstart zuerst „Wie fühlst du dich heute?“ (Schritt für Schritt, überspringbar; nur mit Engine-Schalter).
+ * Lädt das Engine-Modul bei Bedarf; scheitert das Laden, startet das Training direkt. */
+function withCheckin(fn) {
+  if (!AZM_ENGINE_UI || state.active) return fn();
+  const st0 = state;
+  const run = (m) => m.checkinThenStart(() => (state !== st0 ? discardStale() : fn()));
+  if (azmUi) return run(azmUi);
+  import('./azm-engine-ui.js').then((m) => { if (!azmUi) { azmUi = m; m.init({ rerender: () => render() }); } run(m); }).catch(() => fn());
 }
 
 /** Startet eine Einheit. Rückgabe true nur, wenn eine neue Session gestartet wurde (P0.1b.4, B16). */
@@ -713,7 +723,7 @@ function renderTraining() {
         h('button', { class: 'btn block left', onclick: fresh(() => start(null)) },
           h('span', { class: 'grow' }, h('div', {}, '➕ Freies Training'), h('div', { class: 'small muted' }, 'Übungen selbst zusammenstellen'))),
         state.days.filter((d) => !d.rest && (!main || d.id !== main.id)).map((d) =>
-          h('button', { class: 'btn block left', onclick: fresh(() => start(d.id)) },
+          h('button', { class: 'btn block left', onclick: fresh(() => withCheckin(() => start(d.id))) },
             h('span', { class: 'grow' }, h('div', {}, d.name), h('div', { class: 'small muted' }, `${d.items.length} Übungen`)), h('span', { class: 'muted' }, '›')))),
       recentSessions());
   }
@@ -1553,7 +1563,7 @@ function showDay(date) {
         plannedDay.items.map((it) => h('div', { class: 'day-ex row' }, h('div', { class: 'grow' }, h('div', {}, ex(it.exId)?.name || '?'),
           h('div', { class: 'muted small' }, ex(it.exId)?.type === 'cardio' ? it.targets.join(' ') : `${it.targets.length} Sätze · ${it.targets.join(' / ')}`)),
           D.demoButton(ex(it.exId), () => {}))),
-        k === dayKey() && !state.active ? h('button', { class: 'btn primary block', onclick: fresh(() => { closeSheet(); start(plannedDay.id); }) }, 'Jetzt starten') : null,
+        k === dayKey() && !state.active ? h('button', { class: 'btn primary block', onclick: fresh(() => { closeSheet(); withCheckin(() => start(plannedDay.id)); }) }, 'Jetzt starten') : null,
         isFutureOrToday && !sessions.length ? h('button', { class: 'btn block', onclick: () => { closeSheet(); moveDialog(date); } }, '📅 Verschieben') : null));
     } else if (!sessions.length) {
       body.append(h('p', { class: 'muted' }, S.isMoved(date) ? 'Ruhetag (Training verschoben).' : 'Ruhetag laut Plan.'));

@@ -1107,24 +1107,52 @@ function preCheckinCard() {
       ...r.explanation.map((/** @type {string} */ t) => h('p', { class: r.decision === 'SAFETY_BLOCK' || r.decision === 'EMERGENCY_STOP' ? 'warnbox small' : 'small' }, t)),
       h('p', { class: 'small muted' }, `Steigerung heute: ${r.progressionAllowed ? 'möglich (nur mit Bestätigung)' : 'nicht vorgesehen'} · Kein Score, keine Diagnose.`)));
   } else {
-    card.append(h('p', { class: 'small muted' }, 'Freiwillig: kurz einschätzen, wie es dir heute geht (bis 12 Stunden vor dem Training).'),
-      h('button', { class: 'btn block', 'data-action': 'azm-pre-open', onclick: openPreCheckin }, 'Kurz-Check vor dem Training'));
+    // Ohne heutigen Check-in keine eigene Karte mehr: die Fragen kommen beim Trainingsstart (checkinThenStart).
+    const m0 = msgEl('pre');
+    return m0 ? h('div', { class: 'card stack', 'data-code': 'AZM_PRE_CHECKIN' }, m0) : null;
   }
   const m = msgEl('pre'); if (m) card.append(m);
   return card;
 }
-function openPreCheckin() {
+/**
+ * Beta-Wunsch Hussein (14.12.): „Wie fühlst du dich heute?“ beim Trainingsstart, eine Frage nach der anderen, jederzeit
+ * überspringbar. Antippen beantwortet und geht weiter. Liegt heute schon ein Check-in vor, startet das Training sofort.
+ * Gemeldete Beschwerden: Hinweis wie bisher sichtbar, bevor aufgezeichnet wird (keine Sperre gelockert, keine neue).
+ * @param {() => void} startFn
+ */
+export function checkinThenStart(startFn) {
+  if (app().active || todaysCheckin()) { startFn(); return; }
   /** @type {Record<string, string>} */
   const val = {};
+  let i = 0;
   openSheet('Wie fühlst du dich heute?', (/** @type {() => void} */ close) => {
-    const wrap = h('div', { class: 'stack', 'data-dialog': 'azm-pre' });
-    const draw = () => wrap.replaceChildren(...[
-      h('p', { class: 'small muted' }, 'Jede Angabe kann „keine Angabe“ bleiben – das zählt als unbekannt, nie als „gut“.'),
-      ...CHECKIN_FIELDS.map(([k, label, opts]) => h('div', { class: 'stack', 'data-field': k },
-        h('div', { class: 'small' }, label),
-        h('div', { class: 'chips' }, [['', 'keine Angabe'], ...opts].map(([v, l]) => chip(l, (val[k] || '') === v, () => { if (v) val[k] = v; else delete val[k]; draw(); }, { 'data-value': v }))))),
-      h('button', { class: 'btn primary block', 'data-action': 'azm-pre-save', onclick: () => { close(); savePreCheckin(val, 'pre'); } }, 'Einschätzen'),
-      h('button', { class: 'btn block', onclick: close }, 'Abbrechen')]);
+    const wrap = h('div', { class: 'stack', 'data-dialog': 'azm-pre-steps' });
+    const go = () => { close(); startFn(); };
+    const finish = () => {
+      const saved = savePreCheckin(val, 'pre');
+      if (!saved) { go(); return; }
+      const r = assess(saved);
+      if (r.decision === 'SAFETY_BLOCK' || r.decision === 'EMERGENCY_STOP' || saved.symptomStatus === 'reported' || saved.symptomStatus === 'unsure') {
+        wrap.replaceChildren(h('div', { class: 'stack', 'data-code': 'AZM_PRE_STEPS_WARN', 'data-decision': r.decision },
+          ...r.explanation.map((/** @type {string} */ t) => h('p', { class: 'warnbox small' }, t)),
+          h('button', { class: 'btn primary block', 'data-action': 'azm-pre-steps-close', onclick: close }, 'Verstanden'),
+          h('button', { class: 'btn block', 'data-action': 'azm-pre-steps-record', onclick: go }, 'Trotzdem aufzeichnen')));
+        return;
+      }
+      go();
+    };
+    const draw = () => {
+      const [k, label, opts] = CHECKIN_FIELDS[i];
+      const pick = (/** @type {string} */ v) => { if (v) val[k] = v; else delete val[k]; if (i < CHECKIN_FIELDS.length - 1) { i++; draw(); } else finish(); };
+      wrap.replaceChildren(
+        h('div', { class: 'small muted', 'data-step': String(i + 1) }, `Frage ${i + 1} von ${CHECKIN_FIELDS.length}`),
+        h('h3', {}, label),
+        h('div', { class: 'stack', 'data-field': k }, ...opts.map(([v, l]) => h('button', { class: `btn block ${val[k] === v ? 'primary' : ''}`, 'data-value': v, onclick: () => pick(v) }, l)),
+          h('button', { class: 'btn ghost block', 'data-value': '', onclick: () => pick('') }, 'keine Angabe')),
+        h('div', { class: 'row between' },
+          i > 0 ? h('button', { class: 'btn small', 'data-action': 'azm-pre-steps-back', onclick: () => { i--; draw(); } }, 'Zurück') : h('span'),
+          h('button', { class: 'btn small', 'data-action': 'azm-pre-steps-skip', onclick: go }, 'Überspringen – Training starten')));
+    };
     draw();
     return wrap;
   });
@@ -1134,11 +1162,12 @@ function savePreCheckin(values, where) {
   /** @type {Record<string, any>} */
   const rec = { checkinId: `c-${newId()}`, sessionId: `azm-day-${localDate()}`, phase: 'pre', recordedAt: new Date().toISOString() };
   for (const [k] of CHECKIN_FIELDS) if (values[k]) rec[k] = values[k];
-  if (TE.validateCheckin(rec).length) { setMsg(where, 'block', 'Angaben ungültig – nichts gespeichert.', 'CHECKIN_INVALID'); U.rerender(); return; }
+  if (TE.validateCheckin(rec).length) { setMsg(where, 'block', 'Angaben ungültig – nichts gespeichert.', 'CHECKIN_INVALID'); U.rerender(); return null; }
   const st = eng();
   setEngineState({ ...st, checkins: [...st.checkins, rec].slice(-120) });
   setMsg(where, 'ok', 'Gespeichert. Automatisch geändert wird nichts.', 'CHECKIN_SAVED');
   U.rerender();
+  return rec;
 }
 
 // ───────────────────────── C-164: Beendetes App-Training → Engine-Expositionen ─────────────────────────
