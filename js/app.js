@@ -18,13 +18,14 @@ import * as CO from './coach.js';
 import * as SG from './safety-gate.js';
 import * as SCU from './safety-check-ui.js';
 import * as SPU from './safety-profile-ui.js';
+import { engineToday, sessionLabel } from './engine-today.js';
 import { state, save, ex, history, workingSets, dayKey } from './store.js';
 import {
   h, fmtKg, fmtDate, fmtWeekday, openSheet, closeSheet, askNumber, askText, confirmSheet,
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.4';
+const VERSION = '2.0-beta.5';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -380,6 +381,7 @@ function renderHome() {
   const link = (txt, fn) => h('button', { class: 'hero-link', onclick: fn }, txt);
   const mins = (d) => Math.max(15, Math.round(d.items.reduce((a, it) => a + ((it.targets || it.reps || [1, 1, 1, 1]).length || 4) * 2.5, 0) / 5) * 5);
   const put = (el) => head.append(el);
+  const ep = AZM_ENGINE_UI ? engineToday(state.azmEngine, S.weekdayIndex()) : null;
   const homeNotice = SG.currentNotice(state);
   if (homeNotice) {
     // P0.1b.3: ab S3 keine Trainingsaufforderung auf der Startseite.
@@ -387,6 +389,17 @@ function renderHome() {
       state.active ? [['Aufzeichnung öffnen', () => go('#/training')]] : [['Bereits Erledigtes eintragen', () => { S.startRecording(); openIdx = 0; go('#/training'); }]])));
   } else if (state.active) {
     put(hero('Training läuft', state.active.dayName, null, 'Weiter', () => go('#/training')));
+  } else if (ep) {
+    // Übernommener Engine-Plan gilt auch auf der Startseite (wie im Coach). Gestartet wird die Aufzeichnung; die
+    // Engine ordnet sie danach der Einheit zu. Der App-Wochenplan bleibt als Vorlage unter „Extra oder Cardio“.
+    const nextTxt = ep.next ? `Als Nächstes: ${S.WEEKDAYS[ep.nextWeekday]} – ${sessionLabel(ep.next)}` : null;
+    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); S.startRecording(sessionLabel(s)); openIdx = 0; go('#/training'); });
+    const info = (/** @type {any} */ s) => { const m = ep.minutes(s); const n = Array.isArray(s.exercises) ? s.exercises.length : 0; return `${n} Übungen${m ? ` · ca. ${m} Min` : ''}`; };
+    if (plan.doneToday) put(hero('Heute · erledigt ✓', plan.doneToday.dayName, nextTxt, 'Extra', chooseDay));
+    else if (ep.today) put(hero(`Heute · ${S.WEEKDAYS[S.weekdayIndex()]}`, sessionLabel(ep.today), info(ep.today), 'Los geht\'s', rec(ep.today),
+      link('Plan ansehen', () => go('#/training')), link('Extra oder Cardio', chooseDay)));
+    else put(hero('Heute · Ruhetag', 'Ruhetag 😴', nextTxt, ep.next ? 'Trainieren' : 'Extra', ep.next ? rec(ep.next) : chooseDay,
+      ep.next && link('Extra oder Cardio', chooseDay)));
   } else if (plan.doneToday) {
     put(hero('Heute · erledigt ✓', plan.doneToday.dayName,
       plan.next ? `Als Nächstes: ${S.WEEKDAYS[plan.nextWeekday]} – ${plan.next.name}` : null,
