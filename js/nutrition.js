@@ -668,8 +668,12 @@ function addWater(k, ml) {
   const n = N();
   n.water = { ...(n.water || {}) };
   n.water[k] = Math.max(0, (n.water[k] || 0) + ml);
+  // Zeitstempel je Tag: beim Abgleich zweier Geräte gewinnt der zuletzt geänderte Tageswert (nicht der neuere Gesamtstand).
+  n.waterAt = { ...(n.waterAt || {}) };
+  n.waterAt[k] = Date.now();
   const old = dayKey(new Date(Date.now() - 120 * 864e5));
   for (const key of Object.keys(n.water)) if (key < old) delete n.water[key];
+  for (const key of Object.keys(n.waterAt)) if (key < old) delete n.waterAt[key];
   save();
   rerender();
 }

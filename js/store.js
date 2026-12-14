@@ -385,6 +385,17 @@ export function resetAppDataFor(userId) {
   } catch { return { ok: false, error: 'WRITE_FAILED', keptWarnings: 0 }; }
 }
 
+/** Wasser je Tag: der zuletzt geänderte Tageswert gewinnt (waterAt); ohne Zeitstempel gilt der neuere Gesamtstand. */
+function mergeWater(on, nn) {
+  const ow = on.water || {}, nw = nn.water || {}, oa = on.waterAt || {}, na = nn.waterAt || {};
+  const water = { ...ow, ...nw }, waterAt = { ...oa };
+  for (const [d, t] of Object.entries(na)) waterAt[d] = Math.max(t || 0, oa[d] || 0);
+  for (const d of Object.keys(water)) {
+    if ((oa[d] || 0) > (na[d] || 0) && d in ow) water[d] = ow[d];
+  }
+  return { water, waterAt };
+}
+
 /** Zwei Datenstände zusammenführen (z. B. iPhone + Server). Nichts Erfasstes geht verloren. */
 export function merge(a, b) {
   if (!b || !b.setupDone) return a;
@@ -422,7 +433,7 @@ export function merge(a, b) {
       targets: pick(on.targets || null, nn.targets || null),
       log: [...log.values()].sort((x, y) => x.ts - y.ts),
       favorites: [...new Set([...(on.favorites || []), ...(nn.favorites || [])])],
-      water: { ...(on.water || {}), ...(nn.water || {}) },
+      ...mergeWater(on, nn),
     };
   }
   // Fragebogen-Antworten: Felder des älteren Stands bleiben erhalten, wenn der neuere sie nicht hat
