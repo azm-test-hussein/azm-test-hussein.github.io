@@ -137,12 +137,13 @@ export function init(o) {
   if (PLAN_SERVER_V1 && !U.pulled) { U.pulled = true; reloadFromServer(false); }
 }
 
-/** Abschnitt für einen bestehenden Tab. @param {'training'|'progress'|'home'} where @returns {HTMLElement|null} */
+/** Abschnitt für einen bestehenden Tab. @param {'training'|'progress'|'home'|'profile'} where @returns {HTMLElement|null} */
 export function section(where) {
   try {
     if (where === 'training') return trainingSection();
     if (where === 'progress') return progressSection();
     if (where === 'home') return checkinCard();
+    if (where === 'profile') return profileSection();
   } catch (e) {
     console.error(e);
     return h('div', { class: 'card small', 'data-code': 'AZM_ERROR' }, 'Trainingsengine: Anzeige derzeit nicht möglich.');
@@ -403,7 +404,7 @@ function exclusionNote() {
       h('button', { class: 'btn small ghost', 'data-action': 'azm-exclusion-reset', onclick: () => { setResolution(name, null); U.rerender(); } }, 'ändern'))));
 }
 
-function trainingSection() {
+function plannerCard() {
   const st = eng();
   const form = request();
   const n = notice();
@@ -423,8 +424,25 @@ function trainingSection() {
     h('button', { class: 'btn primary block', 'data-action': 'azm-generate', disabled: blocked || U.busy, onclick: () => openGenerate(pv) }, st.plan ? 'Plan neu erstellen' : 'Plan erstellen'),
     PLAN_SERVER_V1 ? h('button', { class: 'btn block', 'data-action': 'azm-reload', onclick: () => reloadFromServer(true) }, 'Neu laden') : null,
     msgEl('training'));
-  const out = [head, preCheckinCard(), postCheckinCard()];
-  if (st.plan && st.plan.ok) {
+  return head;
+}
+
+/** Plan ändern im Profil: Planer + aktueller Planstand. */
+function profileSection() {
+  const st = eng();
+  const out = [plannerCard()];
+  if (st.plan && st.plan.ok) out.push(planHead(st));
+  return h('div', { class: 'stack', 'data-code': 'AZM_PROFILE_PLAN' }, out);
+}
+
+function trainingSection() {
+  const st = eng();
+  const has = !!(st.plan && st.plan.ok);
+  // Planer nur einmal fragen: im Training nur solange es keinen Plan gibt, danach im Profil.
+  const top = has ? h('div', { class: 'stack' }, msgEl('training'),
+    h('a', { class: 'small muted', href: '#/settings', 'data-action': 'azm-plan-profile' }, 'Plan ändern im Profil ›')) : plannerCard();
+  const out = [top, preCheckinCard(), postCheckinCard()];
+  if (has) {
     out.push(planHead(st), ...st.plan.sessions.map((/** @type {any} */ s, /** @type {number} */ si) => sessionCard(st.plan, s, si)), cardioCard(st), adaptCard(st), progressSection());
   }
   return h('div', { class: 'stack', 'data-code': 'AZM_TRAINING' }, out);

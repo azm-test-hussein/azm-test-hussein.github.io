@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.12';
+const VERSION = '2.0-beta.13';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -177,7 +177,7 @@ if (P6_PREVIEW) /** @type {any} */ (routes)['azm-preview'] = renderP6Preview;
 /** @type {any} */
 let azmUi = null;
 let azmUiLoading = false;
-/** @param {'training'|'progress'|'home'} where */
+/** @param {'training'|'progress'|'home'|'profile'|'load'} where */
 function azmSection(where) {
   if (!AZM_ENGINE_UI) return null;
   if (azmUi) return azmUi.section(where);
@@ -1707,6 +1707,7 @@ function renderSettings() {
   const st = state.settings;
   const page = h('div', { class: 'page' }, h('div', { class: 'top' }, h('h1', {}, 'Profil')));
   page.append(coachSection('profile') || '');
+  page.append(azmSection('profile') || '');
   page.append(h('div', { class: 'card stack' }, h('h2', {}, 'Geschlecht'),
     h('p', { class: 'small muted' }, 'Bestimmt die Hintergrundbilder in der ganzen App.'),
     genderPicker(state.profile.gender || genderOf(), setGender)));

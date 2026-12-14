@@ -2,10 +2,10 @@
   "kind": "azm-beta",
   "stagingRef": "qecvcawjdsbxmzbkfqzt",
   "stagingName": "azm-staging",
-  "appVersion": "2.0-beta.12",
-  "swVersion": "jabby-v84",
-  "commit": "2b5203fd4e9e8d690c000e670438c9bad9aade39",
-  "builtAt": "2026-12-14T22:54:55.521Z",
+  "appVersion": "2.0-beta.13",
+  "swVersion": "jabby-v85",
+  "commit": "3eeb1c063487db1ac97593a786ef0d3fe3365fca",
+  "builtAt": "2026-12-14T23:02:02.549Z",
   "flags": {
     "js/p02-dev-config.js": {
       "SERVER_SYNC_V2": true,
@@ -60,7 +60,7 @@
   "sha256": {
     ".github/workflows/staging-functions.yml": "e81a0646bd429ed8ae4feefb64c0e931c2d018aa3c444eb592b415b7d8887a4b",
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "README.md": "7cb42b86ed2d219184cfeefa222360ac9bb837b0d22f28335aa8d01045be6f83",
+    "README.md": "646c22ef72d201f7ee0369a11eabd2251cf87bef0ca816ff248475d7138d02ca",
     "anim/female/01_0.jpg": "4c8831454fcfb70792de7a112c9121c778a3b6571f455c88fec02f16eb56cb57",
     "anim/female/01_1.jpg": "d1d8a5d0b579c1611009b2db1f702bc3d4abf0f8b87207b212f385b977a202bc",
     "anim/female/02_0.jpg": "afdaf78974c2a251c86699f181929c4da22928293b76170b436f9be398c79a8b",
@@ -466,14 +466,14 @@
     "index.html": "d8cdf70f77a9802fe7ffc10ea8131e0114211ee7e2faf1bb9a400083c0431ea7",
     "js/ai-coach-server-core.js": "9856c1f2d2a29f29f50c1a39564a8cac0ffce35166ed42b5ea6f9c9491005ec5",
     "js/aiplan.js": "e09081ba79b57097dae2e697f901559b89cb04942aa2dcefd256bce38f007e34",
-    "js/app.js": "928a6d6058ee63cb4e9cea201f5ab6414b9e78c047565754da81facd7c887914",
+    "js/app.js": "053ed7c76be28b1fcd119faf610c4259957be7bcde439de7a54f5960748ed7c4",
     "js/azm-coach-ui.js": "550c6612f00efca155f32b3eadefa1a6ebdf3a4eea1a5241cb1aa57cd322d36a",
     "js/azm-coach/goals.js": "3deeff3d807f24421b38df85bfa41151ea9d0b688a2d9b3f8791bb099f3b1b0c",
     "js/azm-coach/index.js": "694bee04556887703e00ca35a48ad6ea28cb917d2a393e60155cb08bed2e055c",
     "js/azm-coach/progress.js": "0bcae1ff87195ab67561fb18b09c9267390b07feb1184c4d5711217594572f40",
     "js/azm-coach/recommend.js": "a97f54fa07f4da88efde54cc0e9b6fb95ae8bb6fb79345d90e8be1c3ab4be7b3",
     "js/azm-coach/week.js": "ab6f3a768e1e1e0a5732027bb6d45b1be7fea025574b7da2e30b4774c4e4da9d",
-    "js/azm-engine-ui.js": "04c71fbb027ee409e52ef39bc7d2b4bb97d0049e198e6d9ea39581700e8aec2a",
+    "js/azm-engine-ui.js": "e5ddebe701c675cc6b0643915c54fc378f456704fe4966dd9442c90c36f94bd1",
     "js/azm-integration.js": "d6562a9e742ed7335eab2a9c2ac138b442d742c4549d6c98fbb90020574b8f81",
     "js/azm-safety-core.browser.generated.js": "59fb5120523f4a270f234737cc98f7395f44fbe7c03b05878b743e0afb0b0a38",
     "js/barcode.js": "80c12b807ec032c15e938e6fd641913486f1865ddec83c33f3d230988fefebf7",
@@ -571,6 +571,6 @@
     "supabase/functions/generate-plan/index.ts": "89c3d2ba6ee828c84a4f8433b0113eb5995239ce73a73388757ba676242271c6",
     "supabase/functions/push/index.ts": "f8b97f963769c0b3f89884ad320c98878c177cf3b984956c2d1f2d40847023e4",
     "supabase/functions/reminders/index.ts": "76b44a3fc9cf9547495229daf53530ca2cc487a1c74bea3babb174157c61b0e9",
-    "sw.js": "c9fc9cd3899acce40f32676290c4e951983e5ce16449a132a6b4bb37a4a58ec9"
+    "sw.js": "5d7ccee5005839ed7891ca717d5a32998e5b0138e71d32125a80008345cf8a57"
   }
 }
