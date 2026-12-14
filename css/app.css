@@ -1021,3 +1021,7 @@ body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-are
 [data-code="N2_LOG"] .list-row .grow, [data-code="AZM_EXCLUSIONS"] .list-row .grow, [data-n1-basis] .list-row .grow, [data-n2-weight-basis] .grow { min-width: 0; overflow-wrap: anywhere; }
 [data-code="N2_LOG"] .list-row > .btn, [data-code="AZM_EXCLUSIONS"] .list-row > .btn, [data-n1-goal] > .btn, [data-azm-goal] > .btn, [data-n2-weight-basis] > .btn { flex: none; }
 /* ==== Ende AZM 2.0 Coach-Block ==== */
+
+/* Monatsbericht (Beta 14.12.): Kennzahlen ohne Umbruch, Abschnitte kompakt */
+.month-stats .stat strong { font-size: 20px; white-space: nowrap; }
+.month-sec .list-row { padding-top: 8px; padding-bottom: 8px; }

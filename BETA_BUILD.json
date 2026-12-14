@@ -2,10 +2,10 @@
   "kind": "azm-beta",
   "stagingRef": "qecvcawjdsbxmzbkfqzt",
   "stagingName": "azm-staging",
-  "appVersion": "2.0-beta.9",
-  "swVersion": "jabby-v81",
-  "commit": "adaf49dbb60431d345d3958f0656aee0cb75093d",
-  "builtAt": "2026-12-14T21:54:25.367Z",
+  "appVersion": "2.0-beta.10",
+  "swVersion": "jabby-v82",
+  "commit": "e48d84407e4eda0e05123be841e05344649a0bbc",
+  "builtAt": "2026-12-14T21:56:03.825Z",
   "flags": {
     "js/p02-dev-config.js": {
       "SERVER_SYNC_V2": true,
@@ -60,7 +60,7 @@
   "sha256": {
     ".github/workflows/staging-functions.yml": "e81a0646bd429ed8ae4feefb64c0e931c2d018aa3c444eb592b415b7d8887a4b",
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "README.md": "de46489992fd1625d741d9a74387ac3f08f60401cfb7fbe47a4acc6b47814471",
+    "README.md": "f34802dd95e97657e78e320291952662f05524ac0e6f8f6c871333cec8bff652",
     "anim/female/01_0.jpg": "4c8831454fcfb70792de7a112c9121c778a3b6571f455c88fec02f16eb56cb57",
     "anim/female/01_1.jpg": "d1d8a5d0b579c1611009b2db1f702bc3d4abf0f8b87207b212f385b977a202bc",
     "anim/female/02_0.jpg": "afdaf78974c2a251c86699f181929c4da22928293b76170b436f9be398c79a8b",
@@ -451,7 +451,7 @@
     "bg/male/03_essen_male.jpg": "96dda619a724813e730450654382687dbcf6067f34fba9496b5a8ada900a61ac",
     "bg/male/04_fortschritt_male.jpg": "86e55087088a47725ddc61df0bb8c2a488ed8aeb6882ada14dea79c6927aab45",
     "bg/male/05_profil_male.jpg": "08bb5f93fe68339b706cd5ce7b675e2161915cecda8a6fcf9c7b73f225de3052",
-    "css/app.css": "87cf7d62292112fc504d36e5b17e8532cac5140f69441ec0dc96d10aec0296ac",
+    "css/app.css": "c8dd89ff5808911faa9963cf39d2dd04cb02bc542d020aaeb17c0dfe8e0ef312",
     "fonts/manrope.woff2": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
     "fonts/montserrat.woff2": "06b16db7a969135d48d38c49183be7fb88d4452e2a3011957c7851941f4e4879",
     "fonts/outfit.woff2": "92684e4acde79ef07758cd09380b7e01e9824d8b061eddeda046f78c166d7b12",
@@ -466,7 +466,7 @@
     "index.html": "d8cdf70f77a9802fe7ffc10ea8131e0114211ee7e2faf1bb9a400083c0431ea7",
     "js/ai-coach-server-core.js": "9856c1f2d2a29f29f50c1a39564a8cac0ffce35166ed42b5ea6f9c9491005ec5",
     "js/aiplan.js": "e09081ba79b57097dae2e697f901559b89cb04942aa2dcefd256bce38f007e34",
-    "js/app.js": "040ce01aeb6cec614bb451ecefff659a61121dbe9de62d33526c3fb477715525",
+    "js/app.js": "ca6be4df69a1a6bd7273179e5fac032ed33438a7eef9ec9c13be21c7229fd25b",
     "js/azm-coach-ui.js": "818a42a89b1df298b595b2a6de9821ef3d0bc459e4d2532abffeebe4f7ca49c6",
     "js/azm-coach/goals.js": "3deeff3d807f24421b38df85bfa41151ea9d0b688a2d9b3f8791bb099f3b1b0c",
     "js/azm-coach/index.js": "694bee04556887703e00ca35a48ad6ea28cb917d2a393e60155cb08bed2e055c",
@@ -482,7 +482,7 @@
     "js/buddy.js": "1f7fe6d22a8ab608a3e2d8cc696c74b3c6a3588dfe8cc51d58aa2b4667851700",
     "js/catalog.js": "9abf47f806e5652caea919811b8667035a0b14a5710aa2c5114d83c382d3d266",
     "js/cloud.js": "5782627db0e3f8fc89b3015447e30482b1fed5559e46872213cb43d4f563e5fd",
-    "js/coach.js": "035cda8c90e71b34685731f008393919c6f32343fe3ee674a050c07f1981d47b",
+    "js/coach.js": "ef18fbb986fb9a1e3722afa7fb2835ac7c7962b1b5dde736145f42c6cc15e113",
     "js/core/client-adapter.js": "f47e28a23015959fd069e9bdfca243f76fdfb97e15d6849eb49dc088854e4451",
     "js/core/contracts.js": "c7e429bee640a60015be99cc95f68a9852ce8acd1c0adda7be36c988f6e76657",
     "js/core/legacy.js": "f850899bc63a0096b94a8cd5cd22858cc398f41795876200a59307440be86eb0",
@@ -571,6 +571,6 @@
     "supabase/functions/generate-plan/index.ts": "89c3d2ba6ee828c84a4f8433b0113eb5995239ce73a73388757ba676242271c6",
     "supabase/functions/push/index.ts": "f8b97f963769c0b3f89884ad320c98878c177cf3b984956c2d1f2d40847023e4",
     "supabase/functions/reminders/index.ts": "76b44a3fc9cf9547495229daf53530ca2cc487a1c74bea3babb174157c61b0e9",
-    "sw.js": "066aaa377aa435b0a6aa6499463106047ff8f390130564d1844b68cba9316798"
+    "sw.js": "47cc4f149b1d0f855bedbf5fa33785889afedb94334d07fb07b096f29aabb991"
   }
 }

@@ -354,22 +354,40 @@ export function monthReportCard({ compact = false, offset = null } = {}) {
   const avg = (k) => (dv.length ? dv.reduce((a, d) => a + d[k], 0) / dv.length : 0);
   const title = from.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   const signed = (x, u) => `${x >= 0 ? '+' : ''}${fmt1(x)} ${u}`;
-  return h('div', { class: 'card stack' },
+  // Beta-Wunsch Hussein (14.12.): übersichtlicher – Kennzahlen oben, darunter Abschnitte (Training, Körper, Ernährung,
+  // Bestwerte) als Zeilen; Bestwerte gekürzt mit „Alle anzeigen“.
+  const row = (label, value, extra) => h('div', { class: 'list-row small' }, h('span', { class: 'grow muted' }, label), h('span', {}, value, extra || null));
+  const section = (label, rows) => (rows.filter(Boolean).length ? h('div', { class: 'stack month-sec' }, h('div', { class: 'group-label' }, label), h('div', {}, rows.filter(Boolean))) : null);
+  const more = !compact && monthMore;
+  const prMax = more ? m.prs.length : 3;
+  return h('div', { class: 'card stack', 'data-code': 'MONTH_REPORT' },
     h('div', { class: 'row between' },
       compact ? null : h('button', { class: 'btn icon', onclick: () => { monthOffset--; rerender(); } }, '‹'),
       h('h2', { class: compact ? '' : 'grow center' }, `🗓 ${compact ? `Monatsbericht ${title}` : title}`),
       compact ? h('a', { class: 'small muted', href: '#/progress' }, 'Mehr ›') : h('button', { class: 'btn icon', disabled: monthOffset >= 0, onclick: () => { monthOffset++; rerender(); } }, '›')),
-    m.n ? h('div', { class: 'stats' },
+    m.n ? h('div', { class: 'stats month-stats' },
       h('div', { class: 'stat' }, h('strong', {}, `${m.n}${m.planned ? ` / ${m.planned}` : ''}`), h('span', { class: 'muted small' }, 'Trainings', delta(m.n, p.n))),
       h('div', { class: 'stat' }, h('strong', {}, fmtVol(m.vol)), h('span', { class: 'muted small' }, 'bewegt', delta(m.vol, p.vol, '%'))),
       h('div', { class: 'stat' }, h('strong', {}, `${r0(m.minutes / 60 * 10) / 10}`.replace('.', ',') + ' h'), h('span', { class: 'muted small' }, 'trainiert'))) : h('p', { class: 'small muted' }, 'In diesem Monat noch kein Training.'),
-    m.n ? h('p', { class: 'small muted' }, `${r0(m.sets)} Arbeitssätze${m.cardio ? ` · ${r0(m.cardio)} Min. Cardio` : ''}${p.n ? ` · Vormonat: ${p.n} Trainings, ${fmtVol(p.vol)}` : ''}`) : null,
-    bwEnd != null ? h('p', { class: 'small' }, `⚖️ Gewicht: ${fmt1(bwEnd)} kg${bwStart != null ? ` (${signed(bwEnd - bwStart, 'kg')})` : ''}`) : null,
-    waistEnd != null ? h('p', { class: 'small' }, `📏 Bauchumfang: ${fmt1(waistEnd)} cm${waistStart != null ? ` (${signed(waistEnd - waistStart, 'cm')})` : ''}`) : null,
-    dv.length ? h('p', { class: 'small' }, `🍽 Ø ${r0(avg('kcal'))} kcal und ${r0(avg('protein'))} g Eiweiß pro Tag (${dv.length} Tage erfasst)`) : null,
-    m.prs.length ? h('div', { class: 'stack' }, h('div', { class: 'small strong' }, `🏆 ${m.prs.length} neue Bestwerte`),
-      m.prs.slice(0, compact ? 3 : 20).map((x) => h('div', { class: 'small' }, `${x.name}: ${fmt1(x.w)} kg (vorher ${fmt1(x.prev)} kg)`))) : null);
+    !more ? null : section('Training', m.n ? [
+      row('Arbeitssätze', `${r0(m.sets)}`),
+      m.cardio ? row('Cardio', `${r0(m.cardio)} Min.`) : null,
+      p.n ? row('Vormonat', `${p.n} Trainings · ${fmtVol(p.vol)}`) : null] : []),
+    !more ? null : section('Körper', [
+      bwEnd != null ? row('Gewicht', `${fmt1(bwEnd)} kg`, bwStart != null ? h('span', { class: 'muted' }, ` (${signed(bwEnd - bwStart, 'kg')})`) : null) : null,
+      waistEnd != null ? row('Bauchumfang', `${fmt1(waistEnd)} cm`, waistStart != null ? h('span', { class: 'muted' }, ` (${signed(waistEnd - waistStart, 'cm')})`) : null) : null]),
+    !more ? null : section('Ernährung', dv.length ? [
+      row('Ø Kalorien pro Tag', `${r0(avg('kcal'))} kcal`),
+      row('Ø Eiweiß pro Tag', `${r0(avg('protein'))} g`),
+      row('Tage erfasst', `${dv.length}`)] : []),
+    m.prs.length ? h('div', { class: 'stack month-sec' },
+      h('div', { class: 'group-label' }, `🏆 ${m.prs.length} neue Bestwert${m.prs.length === 1 ? '' : 'e'}`),
+      h('div', {}, m.prs.slice(0, prMax).map((x) => row(x.name, `${fmt1(x.w)} kg`, h('span', { class: 'muted' }, ` (vorher ${fmt1(x.prev)})`)))),
+      null) : null,
+    compact ? null : h('button', { class: 'btn ghost block small', 'data-action': 'month-more', onclick: () => { monthMore = !monthMore; rerender(); } },
+      monthMore ? 'Weniger anzeigen' : 'Mehr anzeigen'));
 }
+let monthMore = false;
 
 /** In den ersten 3 Tagen eines Monats den Bericht vom Vormonat auf der Startseite zeigen. */
 export function homeMonth() {
