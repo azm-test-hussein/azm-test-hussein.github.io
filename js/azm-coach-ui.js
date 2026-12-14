@@ -40,7 +40,7 @@ const GOAL_LABEL_T = { hypertrophy: 'Muskelaufbau', max_strength: 'Kraft', gener
 const GOAL_LABEL_N = { gain: 'Muskeln aufbauen', keep: 'Gewicht halten', lose: 'Abnehmen' };
 
 /** Modulzustand (flüchtig). @type {any} */
-const U = { rerender: () => {}, goal: null, tgoal: null, ngoal: null, msg: null, busy: false };
+const U = { rerender: () => {}, goal: null, tgoal: null, ngoal: null, msg: null, busy: false, goalOpen: false };
 
 /** @param {{ rerender: () => void }} o */
 export function init(o) {
@@ -172,7 +172,15 @@ function onboardingCard(m) {
 }
 /** Profil: Ziel ändern. @param {any} m */
 function profileGoalCard(m) {
+  // Beta 15.12.: im Profil eingeklappt; offen bei Änderung/Meldung oder nach „Mehr anzeigen“.
+  const open = U.goalOpen || !!U.msg || m.preview || !m.storedConsistent || !!m.goalInvalid;
+  if (!open) {
+    return h('div', { class: 'card stack', 'data-code': 'N2_PROFILE_GOAL', 'data-collapsed': '1' }, h('h2', {}, 'Dein Ziel'),
+      h('p', { class: 'small' }, /** @type {any} */ (CO.GOAL_MAP)[m.coachGoal] ? /** @type {any} */ (CO.GOAL_MAP)[m.coachGoal].label : String(m.coachGoal || '–')),
+      h('button', { class: 'btn small ghost', 'data-action': 'n2-goal-more', onclick: () => { U.goalOpen = true; U.rerender(); } }, 'Mehr anzeigen'));
+  }
   const c = goalCard(m, 'Dein Ziel');
+  c.append(h('button', { class: 'btn small ghost', 'data-action': 'n2-goal-less', onclick: () => { U.goalOpen = false; U.rerender(); } }, 'Weniger anzeigen'));
   c.setAttribute('data-code', 'N2_PROFILE_GOAL');
   if (U.msg) { c.append(h('p', { class: U.msg.kind === 'ok' ? 'note' : 'warnbox', 'data-n2-msg': U.msg.code }, U.msg.text)); U.msg = null; }
   c.append(goalActions(m, markAsked));

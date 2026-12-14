@@ -123,7 +123,7 @@ const app = () => /** @type {any} */ (S.state);
 const U = {
   rerender: () => {}, integ: null, pulled: false, pullCode: null, busy: false,
   /** @type {Record<string, any>} */
-  msg: {}, readyConfirmed: false,
+  msg: {}, readyConfirmed: false, profileOpen: false,
   /** @type {Record<string, string>} */
   checkin: {}, cardio: null,
   /** @type {Record<string, any>} */
@@ -427,11 +427,99 @@ function plannerCard() {
   return head;
 }
 
-/** Plan ändern im Profil: Planer + aktueller Planstand. */
+/** Nach dem Wizard: gewählte Ausdauer direkt in den neuen Plan übernehmen (die Auswahl war die Bestätigung). @param {any} cf */
+function applyWizardCardio(cf) {
+  U.cardio = { ...cf };
+  if (cf.preference === 'none') return;
+  const st = eng();
+  if (!st.plan || !st.plan.ok) return;
+  const w = /** @type {any} */ (TE.buildConcurrentWeekPlan(concurrentReq(st.plan, cf), db()));
+  if (!w.ok) { setMsg('training', 'block', `Plan übernommen, Ausdauer nicht: ${reasonText(w.code === 'STRENGTH_PLAN_FAILED' && w.strengthCode ? w.strengthCode : w.code)} Im Profil anpassen.`, w.code); U.rerender(); return; }
+  applyChange('cardio', { ...st.plan, cardio: cardioOf(w, cf, {}) }, newId(), 'training');
+}
+/**
+ * Beta-Wunsch Hussein (15.12.): Plan erstellen als Fragen nacheinander (Tage, Dauer, Ort, Ausdauer). Danach wie bisher der
+ * Übernahme-Dialog; Ausdauer wird nach der Übernahme mit eingetragen. Ändern später im Profil.
+ */
+function openPlanWizard() {
+  const form = request();
+  const v = { days: [...form.days], minutes: form.minutes, location: form.location };
+  const cf = { preference: 'included', mainMinutes: 20, intent: 'moderate', budget: 90, progressionOptIn: false };
+  let i = 0;
+  openSheet('Plan erstellen', (/** @type {() => void} */ close) => {
+    const wrap = h('div', { class: 'stack', 'data-dialog': 'azm-plan-wizard' });
+    const steps = () => [
+      { k: 'days', q: 'An welchen Tagen willst du trainieren?' },
+      { k: 'minutes', q: 'Wie viele Minuten pro Einheit?', opts: MINUTES.map((m) => [m, `${m} Min`]) },
+      { k: 'location', q: 'Wo trainierst du?', opts: LOCATIONS },
+      { k: 'preference', q: 'Möchtest du Ausdauer (Cardio) im Plan?', opts: [['included', 'Ja, an Trainingstagen'], ['none', 'Nein, kein Cardio']] },
+      ...(cf.preference === 'none' ? [] : [
+        { k: 'mainMinutes', q: 'Wie lange Ausdauer (Hauptteil)?', opts: [10, 15, 20, 30].map((m) => [m, `${m} Min`]) },
+        { k: 'intent', q: 'Wie intensiv?', opts: [['easy', 'locker'], ['moderate', 'moderat']] },
+        { k: 'budget', q: 'Wie viel Zeit hast du pro Trainingstag insgesamt (Kraft + Ausdauer)?', opts: [60, 75, 90, 120].map((m) => [m, `${m} Min`]) },
+        { k: 'progressionOptIn', q: 'Ausdauer verlängern, wenn es gut läuft?', opts: [[true, 'Ja, mit Vorschlag'], [false, 'Nein, Dauer bleibt']] }])];
+    const finish = () => {
+      close();
+      setEngineState({ ...eng(), request: { ...request(), days: v.days, minutes: v.minutes, location: v.location } });
+      U.cardio = { ...cf };
+      const pv = /** @type {any} */ (previewPlan(engineReq(request(), previewSafety())));
+      if (!pv || pv.ok !== true) {
+        const n = notice();
+        setMsg('training', 'block', n ? reasonText('LOCAL_SAFETY_NOTICE') : reasonText(pv ? pv.code : 'INPUT_INVALID'), pv ? pv.code : 'INPUT_INVALID');
+        U.rerender(); return;
+      }
+      U.rerender();
+      openGenerate(pv, { ...cf });
+    };
+    const draw = () => {
+      const list = steps();
+      if (i >= list.length) { finish(); return; }
+      const st = list[i];
+      const set = (/** @type {any} */ x) => { if (st.k in v) /** @type {any} */ (v)[st.k] = x; else /** @type {any} */ (cf)[st.k] = x; i++; draw(); };
+      const cur = st.k in v ? /** @type {any} */ (v)[st.k] : /** @type {any} */ (cf)[st.k];
+      wrap.replaceChildren(
+        h('div', { class: 'small muted', 'data-step': String(i + 1) }, `Frage ${i + 1} von ${list.length}`),
+        h('h3', {}, st.q),
+        st.k === 'days'
+          ? h('div', { class: 'stack', 'data-field': 'days' },
+            h('div', { class: 'chips' }, DAYS_SHORT.map((d, di) => chip(d, v.days.includes(di), () => {
+              v.days = v.days.includes(di) ? v.days.filter((x) => x !== di) : [...v.days, di].sort((a, b) => a - b); draw();
+            }, { 'data-day': String(di) }))),
+            h('button', { class: 'btn primary block', 'data-action': 'azm-wizard-next', disabled: !v.days.length, onclick: () => { i++; draw(); } }, 'Weiter'))
+          : h('div', { class: 'stack', 'data-field': st.k }, (st.opts || []).map(([x, l]) => h('button', { class: `btn block ${cur === x ? 'primary' : ''}`, 'data-value': String(x), onclick: () => set(x) }, l))),
+        h('div', { class: 'row between' },
+          i > 0 ? h('button', { class: 'btn small', 'data-action': 'azm-wizard-back', onclick: () => { i--; draw(); } }, 'Zurück') : h('span'),
+          h('span')));
+    };
+    draw();
+    return wrap;
+  });
+}
+/** Training ohne Plan: nur ein Einstieg, die Fragen kommen nacheinander. */
+function wizardCard() {
+  return h('div', { class: 'card stack', 'data-code': 'AZM_WIZARD' },
+    h('h2', {}, 'Intelligenter Plan'),
+    AZM_TEST_CATALOG ? h('div', { class: 'light-banner small', 'data-code': 'AZM_TEST_BANNER' }, TEST_BANNER) : null,
+    h('p', { class: 'small muted' }, 'Ein paar kurze Fragen, dann erstellt die Engine deinen Plan. Ändern kannst du ihn später im Profil.'),
+    h('button', { class: 'btn primary block', 'data-action': 'azm-wizard-start', disabled: U.busy, onclick: openPlanWizard }, 'Plan erstellen'),
+    PLAN_SERVER_V1 ? h('button', { class: 'btn block', 'data-action': 'azm-reload', onclick: () => reloadFromServer(true) }, 'Neu laden') : null,
+    msgEl('training'));
+}
+
+/** Plan ändern im Profil: Planer, Ausdauer und aktueller Planstand. */
 function profileSection() {
   const st = eng();
+  const has = !!(st.plan && st.plan.ok);
+  // Beta 15.12.: im Profil eingeklappt; offen bei Meldung oder nach „Mehr anzeigen“.
+  if (has && !U.profileOpen && !U.msg.training && !U.msg.cardio) {
+    const c = isObj(st.plan.cardio) ? st.plan.cardio : null;
+    return h('div', { class: 'stack', 'data-code': 'AZM_PROFILE_PLAN', 'data-collapsed': '1' }, h('div', { class: 'card stack' }, h('h2', {}, 'Intelligenter Plan'),
+      h('p', { class: 'small' }, `${st.plan.sessions.length} Einheiten pro Woche · ${c && c.preference !== 'none' ? `Ausdauer ${c.mainMinutes} Min` : 'ohne Ausdauer'}`),
+      h('button', { class: 'btn small ghost', 'data-action': 'azm-profile-more', onclick: () => { U.profileOpen = true; U.rerender(); } }, 'Mehr anzeigen')));
+  }
   const out = [plannerCard()];
-  if (st.plan && st.plan.ok) out.push(planHead(st));
+  if (has) out.push(h('button', { class: 'btn small ghost', 'data-action': 'azm-profile-less', onclick: () => { U.profileOpen = false; U.rerender(); } }, 'Weniger anzeigen'));
+  if (st.plan && st.plan.ok) out.push(cardioCard(st), planHead(st));
   return h('div', { class: 'stack', 'data-code': 'AZM_PROFILE_PLAN' }, out);
 }
 
@@ -440,10 +528,10 @@ function trainingSection() {
   const has = !!(st.plan && st.plan.ok);
   // Planer nur einmal fragen: im Training nur solange es keinen Plan gibt, danach im Profil.
   const top = has ? h('div', { class: 'stack' }, msgEl('training'),
-    h('a', { class: 'small muted', href: '#/settings', 'data-action': 'azm-plan-profile' }, 'Plan ändern im Profil ›')) : plannerCard();
+    h('a', { class: 'small muted', href: '#/settings', 'data-action': 'azm-plan-profile' }, 'Plan und Ausdauer ändern im Profil ›')) : wizardCard();
   const out = [top, preCheckinCard(), postCheckinCard()];
   if (has) {
-    out.push(planHead(st), ...st.plan.sessions.map((/** @type {any} */ s, /** @type {number} */ si) => sessionCard(st.plan, s, si)), cardioCard(st), adaptCard(st), progressSection());
+    out.push(planHead(st), ...st.plan.sessions.map((/** @type {any} */ s, /** @type {number} */ si) => sessionCard(st.plan, s, si)), cardioTrainCard(st), adaptCard(st));
   }
   return h('div', { class: 'stack', 'data-code': 'AZM_TRAINING' }, out);
 }
@@ -487,7 +575,7 @@ function sessionCard(plan, s, si) {
 }
 
 /** @param {any} pv */
-function openGenerate(pv) {
+function openGenerate(pv, withCardio = null) {
   if (!pv || !pv.ok) return;
   const st = eng();
   const form = request();
@@ -499,8 +587,9 @@ function openGenerate(pv) {
     h('p', {}, `${plan.sessions.length} Einheiten pro Woche · ${form.minutes} Min pro Einheit`),
     h('div', {}, plan.sessions.map((/** @type {any} */ s) => h('div', { class: 'list-row small' },
       h('span', { class: 'grow' }, `${s.weekday === null ? '' : DAYS[s.weekday] + ' · '}${TYPE_LABEL[s.type] || s.type}`), h('span', {}, `${s.exercises.length} Übungen · ca. ${s.timeline.minutes.typical} Min`)))),
+    withCardio ? h('p', { class: 'small', 'data-code': 'AZM_WIZARD_CARDIO' }, /** @type {any} */ (withCardio).preference === 'none' ? 'Ausdauer: kein Cardio.' : `Ausdauer: ${/** @type {any} */ (withCardio).mainMinutes} Min ${/** @type {any} */ (withCardio).intent === 'easy' ? 'locker' : 'moderat'} an Trainingstagen, nach dem Krafttraining.`) : null,
     h('p', { class: 'small muted' }, `Planversion ${st.planVersion} → ${st.planVersion + 1}. ${PLAN_SERVER_V1 ? 'Wird auf dem Server gespeichert.' : `${LOCAL_LABEL}.`}`),
-    h('button', { class: 'btn primary block', 'data-action': 'azm-generate-accept', onclick: () => { close(); applyChange('generate', plan, decisionId, 'training'); } }, 'Plan übernehmen'),
+    h('button', { class: 'btn primary block', 'data-action': 'azm-generate-accept', onclick: () => { close(); applyChange('generate', plan, decisionId, 'training').then((r) => { if (r && r.applied && withCardio) applyWizardCardio(withCardio); }); } }, 'Plan übernehmen'),
     h('button', { class: 'btn block', 'data-action': 'azm-generate-reject', onclick: () => { close(); setMsg('training', 'block', reasonText('REJECTED_BY_USER'), 'REJECTED_BY_USER'); U.rerender(); } }, 'Abbrechen')));
 }
 
@@ -677,6 +766,16 @@ function slotTimeNote() {
     u.source === 'history' ? `Startzeit ${u.time} Uhr – aus deinen letzten ${u.count} Trainings.` : `Annahme: Start ${u.time} Uhr – noch zu wenige eigene Trainingszeiten bekannt.`);
 }
 /** @param {any} st */
+/** Training-Tab (Beta 15.12.): Ausdauer nur noch erfassen; Einstellungen stehen im Profil. @param {any} st */
+function cardioTrainCard(st) {
+  const cur = isObj(st.plan.cardio) ? st.plan.cardio : null;
+  if (!cur || cur.preference === 'none') return null;
+  return h('div', { class: 'card stack', 'data-code': 'AZM_CARDIO_TRAIN' },
+    h('div', { class: 'group-label' }, 'Ausdauer (Cardio)'),
+    h('p', { class: 'small', 'data-main': String(cur.mainMinutes) }, `${cur.mainMinutes} Min ${cur.intent === 'easy' ? 'locker' : 'moderat'} an Trainingstagen · ändern im Profil`),
+    cardioLogSection(st), msgEl('cardio'));
+}
+/** Profil: Ausdauer-Einstellungen ändern (ohne Erfassen). @param {any} st */
 function cardioCard(st) {
   const cf = cardioForm(st.plan);
   const set = (/** @type {any} */ p) => { U.cardio = { ...cf, ...p }; U.rerender(); };
@@ -685,7 +784,6 @@ function cardioCard(st) {
   return h('div', { class: 'card stack', 'data-code': 'AZM_CARDIO' },
     h('div', { class: 'group-label' }, 'Ausdauer (Cardio)'),
     cur ? h('p', { class: 'small', 'data-code': 'AZM_CARDIO_CURRENT', 'data-main': String(cur.mainMinutes) }, cur.preference === 'none' ? 'Im Plan: kein Cardio.' : `Im Plan: ${cur.mainMinutes} Min ${cur.intent === 'easy' ? 'locker' : 'moderat'} an Trainingstagen.`) : null,
-    cur ? cardioLogSection(st) : null,
     h('div', { class: 'chips' }, chip('kein Cardio', cf.preference === 'none', () => set({ preference: 'none' }), { 'data-cardio-pref': 'none' }), chip('an Trainingstagen', cf.preference === 'included', () => set({ preference: 'included' }), { 'data-cardio-pref': 'included' })),
     cf.preference === 'none' ? null : h('div', { class: 'stack' },
       h('div', { class: 'small muted' }, 'Hauptteil (Minuten)'),
@@ -703,6 +801,11 @@ function cardioCard(st) {
       h('button', { class: 'btn block', 'data-action': 'azm-cardio-open', disabled: U.busy, onclick: () => openCardio(w, cf) }, 'Ausdauer übernehmen')),
     msgEl('cardio'));
 }
+/** Ausdauerteil für den Plan. @param {any} w @param {any} cf @param {any} prev */
+function cardioOf(w, cf, prev) {
+  return { preference: cf.preference, mainMinutes: cf.mainMinutes, intent: cf.intent, budget: cf.budget, progressionOptIn: cf.progressionOptIn === true, modality: w.modality || null, blocks: w.cardioBlocks || [], slots: w.slots || [], days: w.days || [],
+    slotStart: usualStart(), appliedProposalIds: Array.isArray(prev.appliedProposalIds) ? prev.appliedProposalIds : [] };
+}
 /** @param {any} w @param {any} cf */
 function openCardio(w, cf) {
   const decisionId = newId();
@@ -716,9 +819,7 @@ function openCardio(w, cf) {
       close();
       const cur = eng();
       const prev = isObj(cur.plan.cardio) ? cur.plan.cardio : {};
-      const cardio = { preference: cf.preference, mainMinutes: cf.mainMinutes, intent: cf.intent, budget: cf.budget, progressionOptIn: cf.progressionOptIn === true, modality: w.modality || null, blocks: w.cardioBlocks || [], slots: w.slots || [], days: w.days || [],
-        slotStart: usualStart(), appliedProposalIds: Array.isArray(prev.appliedProposalIds) ? prev.appliedProposalIds : [] };
-      applyChange('cardio', { ...cur.plan, cardio }, decisionId, 'cardio');
+      applyChange('cardio', { ...cur.plan, cardio: cardioOf(w, cf, prev) }, decisionId, 'cardio');
     } }, 'Übernehmen'),
     h('button', { class: 'btn block', 'data-action': 'azm-cardio-reject', onclick: () => { close(); setMsg('cardio', 'block', reasonText('REJECTED_BY_USER'), 'REJECTED_BY_USER'); U.rerender(); } }, 'Ablehnen')));
 }
@@ -1098,21 +1199,86 @@ export function openPostCheckin(sess, where = 'post') {
       h('div', { class: 'stack', 'data-field': 'sessionRpe' }, h('div', { class: 'small' }, 'Anstrengung der ganzen Einheit (0–10)'),
         h('div', { class: 'chips' }, ['', ...Array.from({ length: 11 }, (_, i) => String(i))].map((v) => chip(v === '' ? 'keine Angabe' : v, rpe === v, () => { rpe = v; draw(); }, { 'data-value': v })))),
       h('button', { class: 'btn primary block', 'data-action': 'azm-post-save', onclick: () => {
-        /** @type {Record<string, any>} */
-        const rec = { checkinId: `c-${newId()}`, sessionId: sess.sessionId, phase: 'post', recordedAt: new Date().toISOString(), ...val, ...(rpe !== '' ? { sessionRpe: { scaleId: 'session_rpe_0_10', value: Number(rpe) } } : {}) };
-        const tm = /** @type {any} */ (TE.checkinTiming({ endedAt: sess.endedAt }, rec));
-        if (TE.validateCheckin(rec).length || !tm.usable) { close(); setMsg(where, 'block', tm.usable ? 'Angaben ungültig – nichts gespeichert.' : 'Zu spät oder vor dem Ende – nichts gespeichert.', 'CHECKIN_INVALID'); U.rerender(); return; }
         close();
-        const st = eng();
-        setEngineState({ ...st, checkins: [...st.checkins, rec].slice(-120) });
-        const warn = rec.symptomStatus === 'reported' || rec.symptomStatus === 'unsure';
-        setMsg(where, warn ? 'block' : 'ok', warn ? 'Gespeichert. Beschwerden gemeldet – bitte den Sicherheitsablauf nutzen.' : 'Gespeichert. Automatisch geändert wird nichts.', 'POST_CHECKIN_SAVED');
+        savePostCheckin(sess, val, rpe, where);
         U.rerender();
       } }, 'Speichern'),
       h('button', { class: 'btn block', onclick: close }, 'Abbrechen')]);
     draw();
     return wrap;
   });
+}
+/** Nachher-Check-in speichern (Karte und Schritt-Dialog). @returns {any} Datensatz oder null */
+function savePostCheckin(/** @type {{ sessionId: string, endedAt: string }} */ sess, /** @type {Record<string, any>} */ val, /** @type {string} */ rpe, /** @type {string} */ where) {
+  /** @type {Record<string, any>} */
+  const rec = { checkinId: `c-${newId()}`, sessionId: sess.sessionId, phase: 'post', recordedAt: new Date().toISOString(), ...val, ...(rpe !== '' ? { sessionRpe: { scaleId: 'session_rpe_0_10', value: Number(rpe) } } : {}) };
+  const tm = /** @type {any} */ (TE.checkinTiming({ endedAt: sess.endedAt }, rec));
+  if (TE.validateCheckin(rec).length || !tm.usable) { setMsg(where, 'block', tm.usable ? 'Angaben ungültig – nichts gespeichert.' : 'Zu spät oder vor dem Ende – nichts gespeichert.', 'CHECKIN_INVALID'); return null; }
+  const st = eng();
+  setEngineState({ ...st, checkins: [...st.checkins, rec].slice(-120) });
+  const warn = rec.symptomStatus === 'reported' || rec.symptomStatus === 'unsure';
+  setMsg(where, warn ? 'block' : 'ok', warn ? 'Gespeichert. Beschwerden gemeldet – bitte den Sicherheitsablauf nutzen.' : 'Gespeichert. Automatisch geändert wird nichts.', 'POST_CHECKIN_SAVED');
+  return rec;
+}
+/**
+ * Beta-Wunsch Hussein (15.12.): „Wie war die Einheit?“ ploppt direkt nach „Speichern und beenden“ auf, eine Frage nach der
+ * anderen, jederzeit überspringbar. Danach (oder beim Überspringen) then(). Ohne beendete Einheit sofort then().
+ * „Beeinträchtigt das Training?“ und „Wo spürst du es?“ nur nach „ja, ungewöhnlich müde“.
+ * @param {any} done beendete App-Session @param {() => void} then
+ */
+export function postCheckinSteps(done, then) {
+  if (!done || !done.id || typeof done.end !== 'number' || !Array.isArray(done.entries) || !done.entries.length) { then(); return; }
+  const sess = { sessionId: `app-${done.id}`, endedAt: new Date(done.end).toISOString() };
+  if (eng().checkins.some((/** @type {any} */ c) => c && c.phase === 'post' && c.sessionId === sess.sessionId)) { then(); return; }
+  /** @type {any[]} */
+  const steps = [...POST_FIELDS, ['sessionRpe', 'Wie anstrengend war die ganze Einheit? (0 = sehr leicht, 10 = maximal)', Array.from({ length: 11 }, (_, i) => [String(i), String(i)])]];
+  /** @type {Record<string, any>} */
+  const val = {};
+  let rpe = '';
+  let i = 0;
+  let finished = false;
+  const visible = () => steps.filter(([k]) => (k !== 'affectsTraining' && k !== 'scope') || val.recoveryConcern === 'unusual_fatigue');
+  openSheet('Wie war die Einheit?', (/** @type {() => void} */ close) => {
+    const wrap = h('div', { class: 'stack', 'data-dialog': 'azm-post-steps' });
+    const end = () => { if (!finished) close(); };
+    const finish = () => {
+      if (!Object.keys(val).length && rpe === '') { end(); return; }
+      const rec = savePostCheckin(sess, val, rpe, 'post');
+      U.rerender();
+      if (rec && (rec.symptomStatus === 'reported' || rec.symptomStatus === 'unsure')) {
+        wrap.replaceChildren(h('div', { class: 'stack', 'data-code': 'AZM_POST_STEPS_WARN' },
+          h('p', { class: 'warnbox small' }, 'Du hast Beschwerden angegeben. Bitte nutze den Sicherheitsablauf im Profil und kläre das im Zweifel ärztlich ab.'),
+          h('button', { class: 'btn primary block', 'data-action': 'azm-post-steps-close', onclick: end }, 'Verstanden')));
+        return;
+      }
+      end();
+    };
+    const draw = () => {
+      const list = visible();
+      if (i >= list.length) { finish(); return; }
+      const [k, label, opts] = list[i];
+      const cur = k === 'sessionRpe' ? rpe : (k in val ? String(val[k]) : '');
+      const pick = (/** @type {any} */ v) => {
+        if (k === 'sessionRpe') rpe = v === '' ? '' : String(v);
+        else if (v === '') delete val[k]; else val[k] = v;
+        if (k === 'recoveryConcern' && val.recoveryConcern !== 'unusual_fatigue') { delete val.affectsTraining; delete val.scope; }
+        i++; draw();
+      };
+      const rpeStep = k === 'sessionRpe';
+      wrap.replaceChildren(
+        h('div', { class: 'small muted', 'data-step': String(i + 1) }, `Frage ${i + 1} von ${list.length}`),
+        h('h3', {}, label),
+        h('div', { class: 'stack', 'data-field': k },
+          rpeStep ? h('div', { class: 'rir-row' }, ...opts.map(([v, l]) => h('button', { class: `rir-chip big ${cur === v ? 'on' : ''}`, 'data-value': String(v), onclick: () => pick(v) }, l)))
+            : opts.map(([v, l]) => h('button', { class: `btn block ${cur === String(v) ? 'primary' : ''}`, 'data-value': String(v), onclick: () => pick(v) }, l)),
+          h('button', { class: 'btn ghost block', 'data-value': '', onclick: () => pick('') }, 'keine Angabe')),
+        h('div', { class: 'row between' },
+          i > 0 ? h('button', { class: 'btn small', 'data-action': 'azm-post-steps-back', onclick: () => { i--; draw(); } }, 'Zurück') : h('span'),
+          h('button', { class: 'btn small', 'data-action': 'azm-post-steps-skip', onclick: end }, 'Überspringen')));
+    };
+    draw();
+    return wrap;
+  }, { onClose: () => { if (!finished) { finished = true; then(); } } });
 }
 /** Vorher-Check-in im Training: gleiche Einheit „heute“ wie auf Start; ein vorhandenes heutiges Check-in wird angezeigt. */
 function preCheckinCard() {
@@ -1359,6 +1525,48 @@ export async function acceptProgression(exerciseId, proto, dec, decisionId, wher
   const plan = { ...cur.plan, sessions: cur.plan.sessions.map((/** @type {any} */ s) => ({ ...s, exercises: s.exercises.map((/** @type {any} */ x) => (x.exerciseId === exerciseId ? { ...x, load } : x)) })) };
   return applyChange('progression', plan, decisionId, where);
 }
+/**
+ * Beta-Wunsch Hussein (15.12.): Steigerung aktiv beim Trainingsstart erfragen, nur wenn die Engine eine vorschlägt
+ * (gleiche Entscheidung und Bestätigung wie an der Übung). Eine Übung nach der anderen; „Diesmal nicht“ ändert nichts.
+ * @param {any} sess Engine-Einheit @param {() => void} then
+ */
+export function askProgressions(sess, then) {
+  /** @type {any[]} */
+  let list = [];
+  try {
+    const st = eng();
+    const ids = new Set((sess && Array.isArray(sess.exercises) ? sess.exercises : []).map((/** @type {any} */ e) => e.exerciseId));
+    if (st.plan && st.plan.ok) {
+      for (const o of tracked(st.plan)) {
+        if (!ids.has(o.e.exerciseId)) continue;
+        const dec = /** @type {any} */ (TE.recommendProgression(progCtx(st, o.proto), db()));
+        if (dec.decision === 'PROPOSE_LOAD_INCREASE' && dec.proposal && !accepted(o.e, dec)) list.push({ ...o, dec });
+      }
+    }
+  } catch (e) { console.error(e); list = []; }
+  if (!list.length) { then(); return; }
+  let i = 0;
+  let done = false;
+  const finish = () => { if (!done) { done = true; then(); } };
+  const step = () => {
+    if (i >= list.length) { finish(); return; }
+    const { e, proto, dec } = list[i];
+    const decisionId = newId();
+    openSheet('Steigerung möglich', (/** @type {() => void} */ close) => h('div', { class: 'stack', 'data-dialog': 'azm-prog-ask', 'data-azm-prog': e.exerciseId },
+      list.length > 1 ? h('div', { class: 'small muted', 'data-step': String(i + 1) }, `Übung ${i + 1} von ${list.length}`) : null,
+      h('h3', {}, e.name),
+      h('p', {}, h('strong', {}, `${kg(dec.proposal.currentLoad)} → ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit}`)),
+      dec.explanation && dec.explanation[0] ? h('p', { class: 'small muted' }, dec.explanation[0]) : null,
+      h('button', { class: 'btn primary block', 'data-action': 'azm-prog-ask-accept', onclick: () => {
+        close(); i++;
+        acceptProgression(e.exerciseId, proto, dec, decisionId, 'training').finally(step);
+      } }, 'Ja, heute steigern'),
+      h('button', { class: 'btn block', 'data-action': 'azm-prog-ask-no', onclick: () => { close(); i++; step(); } }, 'Diesmal nicht'),
+      list.length - i > 1 ? h('button', { class: 'btn ghost block', 'data-action': 'azm-prog-ask-skip', onclick: () => { close(); finish(); } }, 'Alle überspringen') : null),
+    { onClose: () => {} });
+  };
+  step();
+}
 /** @param {any} e @param {any} proto @param {any} dec */
 function openProg(e, proto, dec) {
   const decisionId = newId();
@@ -1366,8 +1574,8 @@ function openProg(e, proto, dec) {
     h('p', {}, `${e.name}: ${kg(dec.proposal.currentLoad)} → ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit} (+${kg(Math.round(dec.proposal.deltaPct * 10) / 10)} %)`),
     h('div', { class: 'small' }, dec.explanation.map((/** @type {string} */ t) => h('p', {}, t))),
     h('p', { class: 'small muted' }, 'Gilt für die nächste geplante Einheit. Die Historie bleibt unverändert.'),
-    h('button', { class: 'btn primary block', 'data-action': 'azm-prog-accept', onclick: () => { close(); acceptProgression(e.exerciseId, proto, dec, decisionId, 'progress'); } }, 'Steigerung übernehmen'),
-    h('button', { class: 'btn block', 'data-action': 'azm-prog-reject', onclick: () => { close(); setMsg('progress', 'block', `Abgelehnt – Last bleibt ${kg(dec.proposal.currentLoad)} ${dec.proposal.unit}.`, 'REJECTED_BY_USER'); U.rerender(); } }, 'Ablehnen')));
+    h('button', { class: 'btn primary block', 'data-action': 'azm-prog-accept', onclick: () => { close(); acceptProgression(e.exerciseId, proto, dec, decisionId, 'training'); } }, 'Steigerung übernehmen'),
+    h('button', { class: 'btn block', 'data-action': 'azm-prog-reject', onclick: () => { close(); setMsg('training', 'block', `Abgelehnt – Last bleibt ${kg(dec.proposal.currentLoad)} ${dec.proposal.unit}.`, 'REJECTED_BY_USER'); U.rerender(); } }, 'Ablehnen')));
 }
 
 // ───────────────────────── Start: freiwilliges Check-in ─────────────────────────

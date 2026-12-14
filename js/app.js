@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.13';
+const VERSION = '2.0-beta.14';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -209,9 +209,14 @@ if (AZM_COACH_UI) /** @type {any} */ (routes).coach = () => coachSection('view')
 
 /** P7 (C-164): beendetes Training an die Engine geben (Modul ggf. erst jetzt laden; ohne Schalter nie aufgerufen). @param {any} done */
 function azmAfterSession(done) {
-  const run = (/** @type {any} */ m) => { try { m.onSessionFinished(done); } catch (e) { console.error(e); } };
+  // Beta 15.12.: danach ploppt „Wie war die Einheit?“ auf (Fragen einzeln, überspringbar), dann die Zusammenfassung.
+  const run = (/** @type {any} */ m) => {
+    try { m.onSessionFinished(done); } catch (e) { console.error(e); }
+    go('#/');
+    try { m.postCheckinSteps(done, () => showSummary(done)); } catch (e) { console.error(e); showSummary(done); }
+  };
   if (azmUi) return run(azmUi);
-  import('./azm-engine-ui.js').then((m) => { if (!azmUi) { azmUi = m; m.init({ rerender: () => render() }); } run(m); render(); }).catch(() => {});
+  import('./azm-engine-ui.js').then((m) => { if (!azmUi) { azmUi = m; m.init({ rerender: () => render() }); } run(m); render(); }).catch(() => showSummary(done));
 }
 
 function render() {
@@ -551,10 +556,12 @@ function startCardio() {
 /** Einheit des Engine-Plans starten: erst Check-in-Fragen, dann Aufzeichnung mit den Übungen der Einheit. */
 function startEngine(sess) {
   unlockAudio();
-  withCheckin(() => {
+  const begin = () => {
     if (!state.active) { const a = S.startRecording(sessionLabel(sess)); if (azmUi && !a.entries.length) { a.entries = azmUi.sessionEntries(sess); save(); } }
     openIdx = 0; go('#/training');
-  });
+  };
+  // Beta 15.12.: nach dem Check-in fragt die Engine fällige Steigerungen einzeln ab (nur wenn es welche gibt).
+  withCheckin(() => (azmUi && !state.active ? azmUi.askProgressions(sess, begin) : begin()));
 }
 
 /** Beim Trainingsstart zuerst „Wie fühlst du dich heute?“ (Schritt für Schritt, überspringbar; nur mit Engine-Schalter).
@@ -1316,7 +1323,7 @@ function finish() {
         if (!done && state.active === s) { toast('Konnte nicht abgeschlossen werden. Die Aufzeichnung bleibt unverändert offen.'); return render(); }
         // P7 (C-164): nur mit Schalter und geladenem Modul – Sätze des beendeten Trainings als Engine-Expositionen übernehmen.
         if (done && AZM_ENGINE_UI) azmAfterSession(done);
-        showSummary(done);
+        else showSummary(done);
       } }, 'Speichern und beenden'),
       h('button', { class: 'btn danger block', onclick: () => {
         close();
@@ -1392,11 +1399,42 @@ function showSummary(s) {
 
 const stat = (v, l) => h('div', { class: 'stat' }, h('strong', {}, v), h('span', { class: 'muted small' }, l));
 
+/** Beta-Wunsch Hussein (15.12.): „Letztes Training“ statt Liste; „Mehr anzeigen“ zeigt das ganze Training (Übungen,
+ * Sätze, RIR) und darunter frühere Trainings zum Antippen. */
+let lastMore = false;
+function sessionStats(s) {
+  const mins = Math.round(S.activeMs(s) / 60000);
+  const sets = (s.entries || []).reduce((n, e) => n + workingSets(e).length, 0);
+  return `${mins} Min · ${sets} Sätze`;
+}
+function setLine(x) {
+  const rir = Number.isInteger(x.rir) ? ` · RIR ${x.rir === 5 && x.rirAtLeast ? '5+' : x.rir}` : '';
+  return `${x.w ? `${fmtKg(x.w)} kg × ` : ''}${x.r} Wdh.${rir}`;
+}
+function sessionDetail(s) {
+  const rows = (s.entries || []).filter((e) => e.cardio || workingSets(e).length).map((e) => {
+    const exo = ex(e.exId);
+    return h('div', { class: 'stack', 'data-detail-entry': e.exId, style: 'gap:2px' },
+      h('strong', {}, exo ? exo.name : 'Übung'),
+      e.cardio ? h('span', { class: 'small muted' }, histLine(e))
+        : workingSets(e).map((x, i) => h('span', { class: 'small muted' }, `Satz ${i + 1}: ${setLine(x)}`)));
+  });
+  return h('div', { class: 'stack', 'data-code': 'LAST_SESSION_DETAIL' }, rows.length ? rows : h('p', { class: 'muted small' }, 'Keine erfassten Sätze.'));
+}
 function recentSessions() {
   const list = state.sessions.slice(-10).reverse();
   if (!list.length) return null;
-  return h('div', { class: 'card stack' }, h('h2', {}, 'Letzte Trainings'),
-    list.map((s) => h('div', { class: 'row between' }, h('span', {}, s.dayName), h('span', { class: 'muted small' }, fmtWeekday(s.start)))));
+  const last = list[0];
+  const rerender = () => { lastMore = !lastMore; render(); };
+  return h('div', { class: 'card stack', 'data-code': 'LAST_SESSION' }, h('h2', {}, 'Letztes Training'),
+    h('div', { class: 'row between' }, h('span', {}, last.dayName || last.name || 'Training'), h('span', { class: 'muted small' }, fmtWeekday(last.start))),
+    h('div', { class: 'small muted' }, sessionStats(last)),
+    lastMore ? sessionDetail(last) : null,
+    lastMore && list.length > 1 ? h('div', { class: 'stack' }, h('div', { class: 'group-label' }, 'Frühere Trainings'),
+      list.slice(1).map((s) => h('button', { class: 'list-row', 'data-action': 'open-session', onclick: () => openSheet(`${s.dayName || 'Training'} · ${fmtWeekday(s.start)}`,
+        h('div', { class: 'stack' }, h('div', { class: 'small muted' }, sessionStats(s)), sessionDetail(s), h('button', { class: 'btn primary block', onclick: closeSheet }, 'Schließen'))) },
+        h('span', { class: 'grow' }, s.dayName || 'Training'), h('span', { class: 'muted small' }, fmtWeekday(s.start)), '›'))) : null,
+    h('button', { class: 'btn small ghost', 'data-action': 'last-more', onclick: rerender }, lastMore ? 'Weniger anzeigen' : 'Mehr anzeigen'));
 }
 
 // ---------------- Pausen-Timer ----------------
@@ -1957,17 +1995,20 @@ function remindersCard() {
         }
         r.on = !r.on; save(); render(); toast(r.on ? 'Erinnerungen an 🔔' : 'Erinnerungen aus');
       }) }, r.on ? 'An' : 'Aus')),
-    toggle('suppMorning', 'Supplemente morgens', 'remindMorning'),
-    toggle('suppEvening', 'Supplemente abends', 'remindEvening'),
-    toggle('training', 'Trainingstag', 'remindTraining'),
-    toggle('water', 'Wasser (wenn unter der Hälfte)', 'remindWater'),
-    toggle('food', 'Essen eintragen (wenn wenig erfasst)', 'remindFood'),
-    toggle('week', 'Wochenrückblick (sonntags)', 'remindWeek'),
-    h('p', { class: 'small muted' }, r.on
+    // Beta 15.12.: eingeklappt, Einzelheiten über „Mehr anzeigen“.
+    remindMore ? [toggle('suppMorning', 'Supplemente morgens', 'remindMorning'),
+      toggle('suppEvening', 'Supplemente abends', 'remindEvening'),
+      toggle('training', 'Trainingstag', 'remindTraining'),
+      toggle('water', 'Wasser (wenn unter der Hälfte)', 'remindWater'),
+      toggle('food', 'Essen eintragen (wenn wenig erfasst)', 'remindFood'),
+      toggle('week', 'Wochenrückblick (sonntags)', 'remindWeek')] : null,
+    h('button', { class: 'btn small ghost', 'data-action': 'remind-more', onclick: () => { remindMore = !remindMore; render(); } }, remindMore ? 'Weniger anzeigen' : 'Mehr anzeigen'),
+    !remindMore ? null : h('p', { class: 'small muted' }, r.on
       ? 'Du bekommst nur eine Erinnerung, wenn noch etwas offen ist, also nicht abgehakt bzw. nicht trainiert. Die Zeit kann bis zu 15 Minuten abweichen.'
       : 'Schalte sie ein, dann erinnert dich die App per Mitteilung, auch auf der Apple Watch. Auf dem iPhone muss die App auf dem Home-Bildschirm sein.'));
 }
 
+let remindMore = false;
 function askTime(title, key) {
   openSheet(title, (close) => {
     const input = h('input', { class: 'text-input', type: 'time', value: state.settings[key] });
