@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.11';
+const VERSION = '2.0-beta.12';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -154,7 +154,7 @@ function precacheMedia() {
 const routes = {
   '': renderHome,
   training: renderTraining,
-  food: () => F.renderFood(),
+  food: () => { const p = F.renderFood(); const c = coachSection('food'); if (c && p.firstChild) p.firstChild.after(c); return p; },
   buddy: (id) => B.renderBuddy(id),
   mealplan: () => M.render(),
   progress: renderProgress,
@@ -393,7 +393,7 @@ function renderHome() {
     // Übernommener Engine-Plan gilt auch auf der Startseite (wie im Coach). Gestartet wird die Aufzeichnung; die
     // Engine ordnet sie danach der Einheit zu. Der App-Wochenplan bleibt als Vorlage unter „Extra oder Cardio“.
     const nextTxt = ep.next ? `Als Nächstes: ${S.WEEKDAYS[ep.nextWeekday]} – ${sessionLabel(ep.next)}` : null;
-    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); withCheckin(() => { if (!state.active) { const a = S.startRecording(sessionLabel(s)); if (azmUi && !a.entries.length) { a.entries = azmUi.sessionEntries(s); save(); } } openIdx = 0; go('#/training'); }); });
+    const rec = (/** @type {any} */ s) => fresh(() => startEngine(s));
     const info = (/** @type {any} */ s) => { const m = ep.minutes(s); const n = Array.isArray(s.exercises) ? s.exercises.length : 0; return `${n} Übungen${m ? ` · ca. ${m} Min` : ''}`; };
     if (plan.doneToday) put(hero('Heute · erledigt ✓', plan.doneToday.dayName, nextTxt, 'Extra', chooseDay));
     else if (ep.today) put(hero(`Heute · ${S.WEEKDAYS[S.weekdayIndex()]}`, sessionLabel(ep.today), info(ep.today), 'Los geht\'s', rec(ep.today),
@@ -546,6 +546,15 @@ function startCardio() {
   openIdx = 0;
   go('#/training');
   return true;
+}
+
+/** Einheit des Engine-Plans starten: erst Check-in-Fragen, dann Aufzeichnung mit den Übungen der Einheit. */
+function startEngine(sess) {
+  unlockAudio();
+  withCheckin(() => {
+    if (!state.active) { const a = S.startRecording(sessionLabel(sess)); if (azmUi && !a.entries.length) { a.entries = azmUi.sessionEntries(sess); save(); } }
+    openIdx = 0; go('#/training');
+  });
 }
 
 /** Beim Trainingsstart zuerst „Wie fühlst du dich heute?“ (Schritt für Schritt, überspringbar; nur mit Engine-Schalter).
@@ -712,19 +721,31 @@ function renderTraining() {
     const plan = S.todayPlan();
     const main = plan.today && !plan.doneToday ? plan.today : null;
     const extras = S.extrasFor(new Date());
+    // Übernommener Engine-Plan gilt auch hier (wie Start und Coach).
+    const ep = AZM_ENGINE_UI ? engineToday(state.azmEngine, S.weekdayIndex()) : null;
+    const epToday = ep && ep.today && !plan.doneToday ? ep.today : null;
     return h('div', { class: 'page' }, h('h1', {}, 'Training'),
       SCU.techHint(notice),
-      main ? h('div', { class: 'card accent stack' },
+      ep ? (epToday ? h('div', { class: 'card accent stack', 'data-code': 'ENGINE_TODAY' },
+        h('div', { class: 'muted small' }, 'Heute laut Plan'),
+        h('h2', {}, sessionLabel(epToday)),
+        h('p', { class: 'muted small' }, `${(epToday.exercises || []).length} Übungen${ep.minutes(epToday) ? ` · ca. ${ep.minutes(epToday)} Min` : ''}`),
+        h('button', { class: 'btn primary block big', onclick: fresh(() => startEngine(epToday)) }, 'Training starten'))
+        : h('div', { class: 'card stack' },
+          h('div', { class: 'muted small' }, plan.doneToday ? 'Heute erledigt ✓' : 'Heute Ruhetag 😴'),
+          ep.next ? h('p', { class: 'muted small' }, `Als Nächstes: ${S.WEEKDAYS[ep.nextWeekday]} – ${sessionLabel(ep.next)}`) : null))
+      : main ? h('div', { class: 'card accent stack' },
         h('div', { class: 'muted small' }, plan.moved ? 'Heute (verschoben)' : 'Heute laut Plan'),
         h('h2', {}, main.name),
         h('p', { class: 'muted small' }, `${main.items.length} Übungen`),
-        h('button', { class: 'btn primary block big', onclick: fresh(() => start(main.id)) }, 'Training starten'))
+        h('button', { class: 'btn primary block big', onclick: fresh(() => withCheckin(() => start(main.id))) }, 'Training starten'))
         : h('div', { class: 'card stack' },
           h('div', { class: 'muted small' }, plan.doneToday ? 'Heute erledigt ✓' : 'Heute Ruhetag 😴'),
           plan.next ? h('p', { class: 'muted small' }, `Als Nächstes: ${S.WEEKDAYS[plan.nextWeekday]} – ${plan.next.name}`) : null),
       extras.length ? h('div', { class: 'card stack' }, h('div', { class: 'muted small' }, 'Heute extra eingeplant'),
         extras.map((x) => h('button', { class: 'btn block left', onclick: fresh(() => startExtra(new Date(), x)) },
           h('span', { class: 'grow' }, x.t === 'cardio' ? '🏃 Cardio' : `➕ ${S.extraName(x)}`), h('span', {}, 'Start ›')))) : null,
+      coachSection('training'),
       weekAheadCard(),
       azmSection('training'),
       SCU.entryButton(() => state, 'training'),
@@ -1422,7 +1443,6 @@ function renderProgress(arg) {
   const page = h('div', { class: 'page' }, h('div', { class: 'top' }, h('h1', {}, 'Fortschritt')));
   page.append(calendar());
   page.append(recordsCard());
-  page.append(coachSection('progress') || '');
   // Beta-Wunsch Hussein (14.12.): Progression nicht mehr unter Fortschritt, sondern im Training (Übung + Plan-Ansicht).
   const used = Object.values(state.exercises)
     .map((e) => ({ e, last: history(e.id)[0] }))
@@ -1686,6 +1706,7 @@ function renderExercise(id) {
 function renderSettings() {
   const st = state.settings;
   const page = h('div', { class: 'page' }, h('div', { class: 'top' }, h('h1', {}, 'Profil')));
+  page.append(coachSection('profile') || '');
   page.append(h('div', { class: 'card stack' }, h('h2', {}, 'Geschlecht'),
     h('p', { class: 'small muted' }, 'Bestimmt die Hintergrundbilder in der ganzen App.'),
     genderPicker(state.profile.gender || genderOf(), setGender)));

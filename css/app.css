@@ -886,13 +886,13 @@ body.bg-on .card:not(.accent), body.bg-on .tile, body.bg-on .page > .chip, body.
 body.bg-on .page > .btn:not(.primary), body.bg-on .page > .row .btn:not(.primary), body.bg-on .page > .top .btn:not(.primary) { color: var(--hero-text); border-color: rgba(247,242,234,.7); }
 body.bg-on .page > .btn.primary, body.bg-on .page > .top .btn.primary { background: var(--c-cream); color: var(--c-dark); }
 /* Platz oben, damit Gesicht/Motiv frei bleibt */
-body.bg-space #view > .page { padding-top: 26vh; }
+body.bg-space #view > .page { padding-top: 3vh; } /* Beta 14.12.: Abstand Logo → Überschrift verkleinert (vorher 26vh) */
 /* Startseite: altes Foto ersetzt */
 .home-head { background: none !important; }
 .gender-pick { display: flex; gap: 10px; }
 .gender-pick .chip { flex: 1; justify-content: center; min-height: 48px; font-weight: 600; font-size: 16px; }
 .gender-pick .chip.sel { background: var(--c-dark) !important; color: var(--c-cream) !important; }
-body.bg-space[data-screen="profil"] #view > .page { padding-top: 40vh; }
+body.bg-space[data-screen="profil"] #view > .page { padding-top: 3vh; }
 
 /* v1.52: flüssiger Seitenwechsel, Hintergrund-Überblendung, Essen-Knöpfe, Trainingszeit */
 .page.enter > *, .page.enter > *:nth-child(n) { animation: none; }

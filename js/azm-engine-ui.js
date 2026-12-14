@@ -384,7 +384,7 @@ function requestForm(form) {
     h('div', { class: 'small muted' }, 'Ziel'),
     // Mit gemeinsamem Coach gibt es genau eine Eingabestelle für das Ziel (Training + Ernährung): hier nur Anzeige + „ändern“.
     AZM_COACH_UI ? h('div', { class: 'list-row small', 'data-azm-goal': form.goal }, h('span', { class: 'grow' }, (GOALS.find(([k]) => k === form.goal) || ['', form.goal])[1], h('span', { class: 'muted' }, ' · gemeinsames Ziel im Coach')),
-      h('a', { class: 'btn small', href: '#/coach', 'data-action': 'azm-goal-change' }, 'ändern'))
+      h('a', { class: 'btn small', href: '#/settings', 'data-action': 'azm-goal-change' }, 'ändern'))
       : h('div', { class: 'chips' }, GOALS.map(([k, l]) => chip(l, form.goal === k, () => setRequest({ goal: k }), { 'data-goal': k }))));
 }
 

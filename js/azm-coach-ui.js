@@ -62,8 +62,13 @@ const basisTag = (kind, text = BASIS[kind]) => h('span', { class: 'pill', 'data-
 export function section(where) {
   try {
     const m = model();
-    if (where === 'home') return homeCard(m);
-    if (where === 'progress') return progressCard(m);
+    // Beta-Wunsch Hussein (14.12.): Coach fragt einmal nach dem Ziel (Start), danach kein eigener Bereich mehr –
+    // Vorschläge erscheinen dort, wo sie hingehören (Training bzw. Essen); Ziel ändern im Profil.
+    if (where === 'home') return st().settings && st().settings.coachAsked ? null : onboardingCard(m);
+    if (where === 'progress') return null;
+    if (where === 'training') return contextCard(m, 'training');
+    if (where === 'food') return contextCard(m, 'nutrition');
+    if (where === 'profile') return profileGoalCard(m);
     if (where === 'view') return coachView(m);
   } catch (e) {
     console.error(e);
@@ -146,6 +151,57 @@ function homeCard(m) {
     h('a', { class: 'btn primary block', href: '#/coach', 'data-action': 'n2-open' }, 'Coach öffnen'));
 }
 
+// ───────────────────────── Einmalige Zielfrage, Profil, Vorschläge im Kontext ─────────────────────────
+const markAsked = () => { const x = st(); x.settings = { ...(x.settings || {}), coachAsked: true }; S.save(); };
+/** @param {any} m */
+const goalProposal = (m) => m.rec.proposals.find((/** @type {any} */ p) => p.action && p.action.kind === 'set_goals') || null;
+/** @param {any} m */
+function goalActions(m, onDone) {
+  const gp = goalProposal(m);
+  return gp ? h('button', { class: 'btn primary block', 'data-action': 'n2-goal-apply', disabled: U.busy, onclick: () => confirmProposal(m, gp, onDone) }, 'Ziel übernehmen')
+    : h('button', { class: 'btn primary block', 'data-action': 'n2-goal-ok', onclick: () => { onDone(); U.rerender(); } }, 'Passt so');
+}
+/** Start, nur einmal: Ziel wählen, danach meldet sich der Coach nur noch im Training und beim Essen. @param {any} m */
+function onboardingCard(m) {
+  const c = goalCard(m, 'Was ist dein Ziel?');
+  c.setAttribute('data-code', 'N2_ONBOARDING');
+  c.append(h('p', { class: 'small muted' }, 'Einmalig. Danach macht der Coach seine Vorschläge direkt im Training und beim Essen. Ändern kannst du das Ziel jederzeit im Profil.'),
+    goalActions(m, markAsked),
+    h('button', { class: 'btn ghost block small', 'data-action': 'n2-goal-later', onclick: () => { markAsked(); U.rerender(); } }, 'Später im Profil'));
+  return c;
+}
+/** Profil: Ziel ändern. @param {any} m */
+function profileGoalCard(m) {
+  const c = goalCard(m, 'Dein Ziel');
+  c.setAttribute('data-code', 'N2_PROFILE_GOAL');
+  if (U.msg) { c.append(h('p', { class: U.msg.kind === 'ok' ? 'note' : 'warnbox', 'data-n2-msg': U.msg.code }, U.msg.text)); U.msg = null; }
+  c.append(goalActions(m, markAsked));
+  return c;
+}
+/**
+ * Vorschläge des Coaches im passenden Tab. Training: Trainings- und Sicherheitsvorschläge (Steigerungen stehen an der Übung);
+ * Essen: Ernährungs- und Sicherheitsvorschläge. Ohne Vorschlag keine Karte.
+ * @param {any} m @param {'training'|'nutrition'} area
+ */
+function contextCard(m, area) {
+  const list = m.rec.proposals.filter((/** @type {any} */ p) => (p.source === area || p.source === 'safety')
+    && !(p.action && p.action.kind === 'commitPlan' && p.action.planKind === 'progression')
+    && !(p.action && (p.action.kind === 'trend_adjustment' || p.action.kind === 'apply_targets'))); // stehen an der Übung bzw. in „Dein Ziel heute“
+  const msg = U.msg; if (msg) U.msg = null;
+  const em = U.busy ? null : EUI.takeMessage('coach');
+  if (!list.length && !msg && !em) return null;
+  const c = h('div', { class: 'card stack', 'data-code': area === 'training' ? 'N2_TRAINING_PROPOSALS' : 'N2_FOOD_PROPOSALS' }, h('h2', {}, 'Coach'));
+  for (const x of [msg, em]) if (x) c.append(h('p', { class: x.kind === 'ok' ? 'note' : 'warnbox', 'data-n2-msg': x.code || '' }, x.text));
+  for (const p of list) {
+    const here = p.action && p.action.kind === 'navigate' && p.action.hash === `#/${area === 'training' ? 'training' : 'food'}`;
+    c.append(h('div', { class: 'stack', 'data-proposal': p.id, 'data-source': p.source },
+      h('strong', {}, p.title),
+      h('p', { class: p.source === 'safety' ? 'warnbox small' : 'small', 'data-binding': p.bindingCode }, p.bindingText),
+      here ? null : actionButton(m, p)));
+  }
+  return c;
+}
+
 // ───────────────────────── Fortschritt: Karte ─────────────────────────
 /** @param {any} m */
 function progressCard(m) {
@@ -170,9 +226,9 @@ function coachView(m) {
 }
 
 /** @param {any} m */
-function goalCard(m) {
+function goalCard(m, title = 'Gemeinsames Ziel') {
   const c = h('div', { class: 'card stack', 'data-code': 'N2_GOAL', 'data-goal': m.coachGoal, 'data-preview': m.preview ? '1' : '0' },
-    h('h2', {}, 'Gemeinsames Ziel'),
+    h('h2', {}, title),
     h('div', { class: 'chips' }, CO.COACH_GOALS.map((g) => h('button', { class: `chip ${g === m.coachGoal ? 'sel' : ''}`, 'data-coach-goal': g,
       onclick: () => { U.goal = g; U.tgoal = null; U.ngoal = null; U.rerender(); } }, /** @type {any} */ (CO.GOAL_MAP)[g].label))),
     goalDetail(m, 'training'), goalDetail(m, 'nutrition'));
@@ -372,9 +428,9 @@ function actionButton(m, p) {
 }
 
 /** Ein Bestätigungsdialog je Vorschlag; danach bestehender Übernahmeweg. @param {any} m @param {any} p */
-function confirmProposal(m, p) {
+function confirmProposal(m, p, onDone = null) {
   const text = `${p.bindingText} ${p.action.kind === 'set_goals' ? 'Ein bestehender Trainingsplan bleibt, bis du ihn im Tab Training neu erstellst.' : ''} Die Änderung gilt erst nach deiner Bestätigung.`.replace(/\s+/g, ' ').trim();
-  confirmSheet(p.title, text, 'Bestätigen und übernehmen', () => { apply(m, p); });
+  confirmSheet(p.title, text, 'Bestätigen und übernehmen', () => { if (onDone) onDone(); apply(m, p); });
 }
 
 /** @param {string} kind @param {string} code @param {string} text */

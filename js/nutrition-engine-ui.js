@@ -59,7 +59,7 @@ const WIZARD_DIETS = [['all', 'Ich esse alles'], ['nopork', 'Kein Schweinefleisc
 export const H_DEV_COMPLETE_DAY_MEALS = 3;
 
 /** Modulzustand (flüchtig, nicht gespeichert). @type {any} */
-const U = { rerender: () => {}, week: null, sel: 0, testDb: 'sim', explainAi: null, msg: null };
+const U = { rerender: () => {}, week: null, sel: 0, testDb: 'sim', explainAi: null, msg: null, details: false };
 
 /** @param {{ rerender: () => void }} o */
 export function init(o) { U.rerender = o && typeof o.rerender === 'function' ? o.rerender : U.rerender; }
@@ -202,10 +202,45 @@ function foodSection() {
   const access = SG.nutritionAccess(S.state, 'targets');
   if (access.blocked) { wrap.append(blockedCard('N1_TARGETS', access, 'targets')); return wrap; }
   const r = /** @type {any} */ (NE.planTargets(targetsInput(s, access)));
+  // Beta-Wunsch Hussein (14.12.): kurz statt Liste – heutiges Ziel und nur dann eine Frage, wenn es etwas zu bestätigen gibt.
+  // Alle Einstellungen, Wochenübersicht, Mahlzeitenplan und Verlauf unter „Details anzeigen“.
+  if (!U.details) {
+    wrap.append(summaryCard(r, s));
+    return wrap;
+  }
   wrap.append(targetsCard(r, s, access));
   wrap.append(mealCard(r, s));
   wrap.append(trendCard(r, s));
+  wrap.append(detailsButton());
   return wrap;
+}
+const detailsButton = () => h('button', { class: 'btn ghost block small', 'data-action': 'n1-details', 'data-open': U.details ? '1' : '0', onclick: () => { U.details = !U.details; U.rerender(); } },
+  U.details ? 'Weniger anzeigen' : 'Details anzeigen');
+/** Kurzansicht: heutiges Engine-Ziel; Übernahme- bzw. Anpassungsvorschlag nur, wenn es einen gibt. @param {any} r @param {any} s */
+function summaryCard(r, s) {
+  const c = h('div', { class: 'card stack', 'data-code': 'N1_SUMMARY', 'data-n1-state': r.ok ? 'OK' : r.code }, h('h2', {}, 'Dein Ziel heute'));
+  if (!r.ok) { c.append(engineText(r.code, r.text, 'warnbox'), detailsButton()); return c; }
+  const d = r.days[S.weekdayIndex()] || r.days[0];
+  c.append(h('div', { class: 'row between', 'data-n1-today': d.dayType },
+    h('strong', {}, `${fmt(d.kcal)} kcal`), h('span', { class: 'small muted' }, `${DAY_TYPE[d.dayType]} · geschätzt`)),
+  h('p', { class: 'small' }, `Eiweiß ${d.protein} g · Kohlenhydrate ${d.carbs} g · Fett ${d.fat} g`));
+  const t = nut().targets;
+  const a = averageTargets(r);
+  const applied = isObj(t) && isObj(t.origin) && t.origin.kind === 'nutrition_engine' && Math.round(t.kcal) === Math.round(a.kcal);
+  if (applied) c.append(h('p', { class: 'small ok', 'data-n1-current': 'engine' }, '✓ Deine Tagesziele kommen aus der Engine.'));
+  else c.append(h('p', { class: 'small', 'data-n1-current': t ? 'other' : 'none' }, t ? `Die Engine empfiehlt im Schnitt ${fmt(a.kcal)} kcal, deine Tagesziele weichen ab. Übernehmen?` : 'Du hast noch keine Tagesziele. Die Werte der Engine übernehmen?'),
+    h('button', { class: 'btn primary block', 'data-action': 'n1-apply', onclick: () => confirmApply(r, s) }, 'Übernehmen …'));
+  // Anpassung aus dem Gewichtsverlauf: nur als Frage, wenn die Engine eine vorschlägt.
+  const cur = isObj(t) && num(t.kcal) ? t.kcal : a.kcal;
+  const tr = /** @type {any} */ (NE.analyzeTrend({ goal: s.goal, asOf: S.dayKey(), currentTargetKcal: cur, estimatedTee: r.energy.avgTee, weights: weightsFromApp(), intake: intakeFromApp() }));
+  if (tr.code === 'TREND_PROPOSAL' && tr.proposal) {
+    c.append(h('div', { class: 'stack', 'data-n1-proposal': String(tr.proposal.deltaKcal) },
+      h('p', { class: 'small' }, `Dein Gewichtsverlauf spricht für eine Anpassung: ${fmt(tr.proposal.kcalFrom)} → ${fmt(tr.proposal.kcalTo)} kcal pro Tag (geschätzt).`),
+      h('button', { class: 'btn primary block', 'data-action': 'n1-trend-accept', onclick: () => confirmTrend(tr, s) }, 'Anpassung übernehmen …'),
+      h('button', { class: 'btn block', 'data-action': 'n1-trend-decline', onclick: () => { NE.confirmTrendProposal(tr, 'decline'); setMsg('ok', 'DECLINED', 'Vorschlag abgelehnt – deine Ziele bleiben unverändert.'); U.rerender(); } }, 'Ablehnen')));
+  }
+  c.append(detailsButton());
+  return c;
 }
 
 /** Safety-Sperre: verbindlicher Engine-Text + bestehende Safety-Anzeige (keine Umgehung). @param {string} code @param {any} access @param {string} purpose */
@@ -276,7 +311,7 @@ function goalControl(s) {
   const label = (GOALS.find((g) => g[0] === s.goal) || ['', s.goal])[1];
   if (AZM_COACH_UI) return h('div', { class: 'list-row small', 'data-n1-goal': s.goal, 'data-goal-source': s.goalSource },
     h('span', { class: 'grow' }, label, h('span', { class: 'muted' }, s.goalSource === 'profile' ? ' · aus dem Bedarfsrechner' : '')),
-    h('a', { class: 'btn small', href: '#/coach', 'data-action': 'n1-goal-change' }, 'ändern'));
+    h('a', { class: 'btn small', href: '#/settings', 'data-action': 'n1-goal-change' }, 'ändern'));
   return h('div', { class: 'stack' },
     h('div', { class: 'chips' }, GOALS.map(([k, l]) => chip(l, s.goal === k, () => setSettings({ goal: k, adjustment: null }), { 'data-goal': k }))),
     s.goalSource === 'profile' ? h('p', { class: 'small muted', 'data-goal-source': 'profile' }, 'Gleiches Ziel wie im Bedarfsrechner – eine Änderung gilt für beide.') : null);
