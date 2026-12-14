@@ -425,7 +425,7 @@ function trainingSection() {
     msgEl('training'));
   const out = [head, preCheckinCard(), postCheckinCard()];
   if (st.plan && st.plan.ok) {
-    out.push(planHead(st), ...st.plan.sessions.map((/** @type {any} */ s, /** @type {number} */ si) => sessionCard(st.plan, s, si)), cardioCard(st), adaptCard(st));
+    out.push(planHead(st), ...st.plan.sessions.map((/** @type {any} */ s, /** @type {number} */ si) => sessionCard(st.plan, s, si)), cardioCard(st), adaptCard(st), progressSection());
   }
   return h('div', { class: 'stack', 'data-code': 'AZM_TRAINING' }, out);
 }
@@ -1289,7 +1289,7 @@ export function trainingHint(exo) {
 const accepted = (e, dec) => !!(dec.proposal && e.load && e.load.source === 'accepted_progression' && e.load.value === dec.proposal.nextLoad);
 function progressSection() {
   const st = eng();
-  const card = h('div', { class: 'card stack', 'data-code': 'AZM_PROGRESSION' }, h('h2', {}, 'Progression (Engine)'),
+  const card = h('div', { class: 'card stack', 'data-code': 'AZM_PROGRESSION' }, h('h2', {}, 'Steigerungen'),
     AZM_TEST_CATALOG ? h('div', { class: 'light-banner small' }, TEST_BANNER) : null);
   if (!st.plan || !st.plan.ok) { card.append(h('p', { class: 'muted small' }, 'Noch kein Engine-Plan – erstelle ihn im Tab Training unter „Intelligenter Plan“.')); return card; }
   const list = tracked(st.plan);

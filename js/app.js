@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.8';
+const VERSION = '2.0-beta.9';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -1412,16 +1412,18 @@ function renderProgress(arg) {
   page.append(calendar());
   page.append(recordsCard());
   page.append(coachSection('progress') || '');
-  page.append(azmSection('progress') || '');
+  // Beta-Wunsch Hussein (14.12.): Progression nicht mehr unter Fortschritt, sondern im Training (Übung + Plan-Ansicht).
   const used = Object.values(state.exercises)
     .map((e) => ({ e, last: history(e.id)[0] }))
     .filter((x) => x.last)
     .sort((a, b) => b.last.date - a.last.date);
   const card = h('div', { class: 'card stack' }, h('h2', {}, 'Übungen'));
   if (!used.length) card.append(h('p', { class: 'muted' }, 'Nach deinem ersten Training siehst du hier Verlauf, Kurven und Bestwerte.'));
-  used.forEach(({ e, last }) => card.append(h('a', { class: 'list-row', href: `#/progress/${e.id}` },
+  // Beta-Wunsch Hussein (14.12.): nicht alle Übungen auf einmal – die letzten 5, Rest per „Alle anzeigen“.
+  (showAll.exercises ? used : used.slice(0, 5)).forEach(({ e, last }) => card.append(h('a', { class: 'list-row', href: `#/progress/${e.id}` },
     h('div', { class: 'grow' }, h('div', {}, e.name), h('div', { class: 'muted small' }, `${fmtDate(last.date)}: ${histLine(last.entry)}`)),
     S.progressionDue(e.id) && e.type === 'weight' && SG.released(SG.gate(state, 'app.progressionBadge')) ? h('span', { class: 'pill up' }, '↑') : I.plateau(e.id) ? h('span', { class: 'pill' }, '⏸') : null, D.demoButton(e, render), h('span', { class: 'muted' }, '›'))));
+  if (used.length > 5) card.append(moreButton('exercises', used.length));
   page.append(card);
   page.append(I.weekReviewCard());
   page.append(CO.monthReportCard());
@@ -1452,11 +1454,19 @@ function recordsCard() {
   const fmtKg = (v) => `${(Math.round(v * 10) / 10).toLocaleString('de-DE')} kg`;
   return h('div', { class: 'card stack' },
     h('div', { class: 'row between' }, h('h2', {}, '🏆 Persönliche Rekorde'), h('span', { class: 'small muted' }, `${recs.length} Übungen`)),
-    h('div', { class: 'records' }, recs.map((x) => h('a', { class: 'record', href: `#/progress/${x.e.id}` },
+    h('div', { class: 'records' }, (showAll.records ? recs : recs.slice(0, 3)).map((x) => h('a', { class: 'record', href: `#/progress/${x.e.id}` },
       h('div', { class: 'grow' }, h('div', { class: 'rec-name' }, x.e.name, x.date > fresh ? h('span', { class: 'pill new' }, 'neu') : null),
         h('div', { class: 'small muted' }, `${fmtDate(x.date)} · 1RM ≈ ${fmtKg(x.orm)}`)),
       h('div', { class: 'rec-val' }, fmtKg(x.w), h('span', {}, `× ${x.r}`))))),
+    recs.length > 3 ? moreButton('records', recs.length) : null,
     h('p', { class: 'small muted' }, 'Antippen zeigt die Kraftkurve der Übung.'));
+}
+
+/** Fortschritt: gekürzte Listen aufklappen (nur Anzeige, nichts gespeichert). */
+const showAll = { exercises: false, records: false };
+function moreButton(key, n) {
+  return h('button', { class: 'btn ghost block small', 'data-action': `more-${key}`, onclick: () => { showAll[key] = !showAll[key]; render(); } },
+    showAll[key] ? 'Weniger anzeigen' : `Alle anzeigen (${n})`);
 }
 
 let calOffset = 0; // Monate zurück/vor
