@@ -3,7 +3,7 @@
 // (js/azm-integration.js: gateState → propose → commitPlan) und nur nach Bestätigung im Dialog. Gesperrte Wege zeigen einen
 // sichtbaren Grund in einfachem Deutsch. Echte Übungen bleiben Entwurf (kein „verified“); nur im Testbetrieb
 // (AZM_TEST_CATALOG) wird der simulierte Katalog verwendet und deutlich gekennzeichnet.
-import { h, openSheet } from './ui.js';
+import { h, openSheet, toast } from './ui.js';
 import * as S from './store.js';
 import * as C from './cloud.js';
 import * as SG from './safety-gate.js';
@@ -193,7 +193,7 @@ async function applyGate() {
 }
 
 /** @param {string} where @param {'ok'|'block'} kind @param {string} text @param {string} [code] */
-function setMsg(where, kind, text, code) { U.msg[where] = { kind, text, code: code || null }; }
+function setMsg(where, kind, text, code) { U.msg[where] = { kind, text, code: code || null }; try { toast(text); } catch { /* ohne DOM (Tests) */ } }
 /** @param {string} where */
 function msgEl(where) {
   const m = U.msg[where];
@@ -1204,6 +1204,8 @@ function tracked(plan) {
 /** @param {any} st @param {any} proto */
 const progCtx = (st, proto) => ({ safety: previewSafety(), protocol: proto, exposures: exposures(), availableLoads: availableLoads(proto), asOf: localDate(), programPhase: st.plan.phase || 'regular', planVersion: String(st.planVersion) });
 
+/** Beta-Befund: bereits bestätigte Steigerung sichtbar machen statt erneut anzubieten. @param {any} e @param {any} dec */
+const accepted = (e, dec) => !!(dec.proposal && e.load && e.load.source === 'accepted_progression' && e.load.value === dec.proposal.nextLoad);
 function progressSection() {
   const st = eng();
   const card = h('div', { class: 'card stack', 'data-code': 'AZM_PROGRESSION' }, h('h2', {}, 'Progression (Engine)'),
@@ -1228,7 +1230,8 @@ function progressSection() {
       exp.aiText ? h('div', { class: 'stack', 'data-code': 'AZM_AI_TEXT' }, h('span', { class: 'pill' }, 'KI-Zusatz'), h('p', { class: 'small' }, exp.aiText), h('p', { class: 'small muted' }, exp.note)) : null,
       !AZM_TEST_CATALOG ? h('p', { class: 'small muted' }, 'Gewichtsstufen nicht bestätigt (Katalogschritte).') : null,
       ad && !U.coach[e.exerciseId] ? h('button', { class: 'btn small', 'data-action': 'azm-explain', disabled: U.busy, onclick: () => explain(e.exerciseId, dec) }, 'Erklärung vom KI-Coach') : null,
-      dec.decision === 'PROPOSE_LOAD_INCREASE' ? h('button', { class: 'btn primary block', 'data-action': 'azm-prog-open', disabled: U.busy, onclick: () => openProg(e, proto, dec) }, 'Vorschlag ansehen') : null));
+      accepted(e, dec) ? h('p', { class: 'ok small', 'data-code': 'AZM_PROG_ACCEPTED' }, `✓ Übernommen: ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit} für die nächste Einheit (Planversion ${st.planVersion}).`)
+        : dec.decision === 'PROPOSE_LOAD_INCREASE' ? h('button', { class: 'btn primary block', 'data-action': 'azm-prog-open', disabled: U.busy, onclick: () => openProg(e, proto, dec) }, 'Vorschlag ansehen') : null));
   }
   card.append(h('p', { class: 'small muted' }, 'Die Engine entscheidet; eine Steigerung gilt erst nach deiner Bestätigung. Die Historie bleibt unverändert.'));
   const m = msgEl('progress'); if (m) card.append(m);
