@@ -59,7 +59,7 @@ export function askNumber(title, value, onOk, { decimals = true, unit = '' } = {
       value: value == null ? '' : String(value).replace('.', ','),
     });
     setTimeout(() => { input.focus(); input.select(); }, 50);
-    const ok = () => { onOk(parseNum(input.value)); close(); };
+    const ok = () => { const v = parseNum(input.value); close(); onOk(v); }; // erst schließen: onOk darf das nächste Sheet öffnen (Gewicht → Wdh → RIR)
     input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
     return h('div', { class: 'stack' }, h('div', { class: 'row' }, input, unit && h('span', { class: 'unit' }, unit)),
       h('button', { class: 'btn primary block', onclick: ok }, 'Übernehmen'));

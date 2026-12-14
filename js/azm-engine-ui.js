@@ -1179,6 +1179,9 @@ function savePreCheckin(values, where) {
  * Solche Expositionen zählen daher nicht als Leistungsvergleich oder Lastreferenz. Idempotent je Übung/Einheit.
  * @param {any} s beendete Session
  */
+/** RIR aus der App (Selbsteinschätzung je Satz, freiwillig): ohne Angabe null = unbekannt, nichts erfunden. @param {any} w */
+const rirOf = (w) => (Number.isInteger(w.rir) && w.rir >= 0 && w.rir <= 10
+  ? { rir: w.rir, rirConfidence: 'medium', ...(w.rirAtLeast === true && w.rir === 5 ? { rirAtLeast: true } : {}) } : { rir: null });
 export function onSessionFinished(s) {
   try {
     const st = eng();
@@ -1197,13 +1200,13 @@ export function onSessionFinished(s) {
       const work = S.workingSets(entry);
       if (!proto || !work.length) { skipped++; continue; }
       const x = { exposureId: `app-${s.id}-${entry.id || entry.exId}`, sessionId: `app-${s.id}`, performedOn: localDate(new Date(s.start)), kind, status: 'completed', revision: 1, protocol: proto,
-        sets: work.map((/** @type {any} */ w) => ({ kind: 'work', reps: w.r, load: typeof w.w === 'number' ? w.w : (proto.unit === 'none' ? 0 : NaN), rir: null, technique: 'unsure', pain: 'unknown', restSec: null, failure: null })),
+        sets: work.map((/** @type {any} */ w) => ({ kind: 'work', reps: w.r, load: typeof w.w === 'number' ? w.w : (proto.unit === 'none' ? 0 : NaN), ...rirOf(w), technique: 'unsure', pain: 'unknown', restSec: null, failure: null })),
         planVersion: st.planVersion, startedAt: new Date(s.start).toISOString(), endedAt: new Date(s.end).toISOString(), source: 'app_session' };
       if (have.has(x.exposureId) || TE.validateExposure(x).length) { skipped++; continue; }
       add.push(x);
     }
     if (add.length) setEngineState({ ...st, exposures: [...st.exposures, ...add].slice(-500) });
-    if (add.length) setMsg('training', 'ok', `Aus dem Training übernommen: ${add.length} Übung${add.length === 1 ? '' : 'en'} (ohne RIR-Angabe – zählt nicht als Leistungsvergleich).`, 'APP_SESSION_IMPORTED');
+    if (add.length) setMsg('training', 'ok', `Aus dem Training übernommen: ${add.length} Übung${add.length === 1 ? '' : 'en'}${add.some((x) => x.sets.some((/** @type {any} */ z) => z.rir !== null)) ? ' (mit deinen RIR-Angaben).' : ' (ohne RIR-Angabe – zählt nicht als Leistungsvergleich).'}`, 'APP_SESSION_IMPORTED');
     return { added: add.length, skipped };
   } catch (e) { console.error(e); return { added: 0, skipped: 0 }; }
 }

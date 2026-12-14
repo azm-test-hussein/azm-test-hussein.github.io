@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.6';
+const VERSION = '2.0-beta.7';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -883,7 +883,30 @@ function setRow(e, exo, set, si, label, target) {
       () => upd('r', () => { set.r = Math.max(0, (set.r || 0) - 1); }),
       () => upd('r', () => { set.r = (set.r || 0) + 1; }),
       () => askNumber(`${exo.name}: Wiederholungen`, set.r, (v) => upd('r', () => { set.r = v == null ? set.r : Math.round(v); }), { decimals: false }), 'Wdh'),
-    h('button', { class: `check ${set.done ? 'on' : ''}`, onclick: () => toggleSet(e, exo, set) }, '✓'));
+    h('button', { class: `check ${set.done ? 'on' : ''}`, onclick: () => toggleSet(e, exo, set) }, '✓'),
+    AZM_ENGINE_UI && set.done && !set.warm && exo.type !== 'cardio' ? rirRow(e, set) : null);
+}
+
+/** RIR (Wiederholungen in Reserve) je Arbeitssatz, nur mit Engine-Schalter. 5+ = { rir: 5, rirAtLeast: true }.
+ * Beta-Wunsch Hussein (14.12.): Pflicht beim Abhaken; geht als Selbsteinschätzung an die Engine (onSessionFinished). */
+const RIR_VALUES = ['0', '1', '2', '3', '4', '5+'];
+const rirText = (set) => (typeof set.rir === 'number' ? (set.rirAtLeast ? '5+' : String(set.rir)) : null);
+const needsRir = (exo, set) => AZM_ENGINE_UI && !set.warm && exo.type !== 'cardio' && typeof set.rir !== 'number';
+function setRir(set, v) {
+  if (v === '5+') { set.rir = 5; set.rirAtLeast = true; } else { set.rir = Number(v); delete set.rirAtLeast; }
+}
+function askRir(exo, onPick) {
+  openSheet('Wie viele Wiederholungen wären noch gegangen?', (close) => h('div', { class: 'stack', 'data-dialog': 'set-rir' },
+    h('p', { class: 'small muted' }, `${exo.name}: RIR = Wiederholungen in Reserve. 0 heißt, keine einzige mehr.`),
+    h('div', { class: 'rir-row' }, RIR_VALUES.map((v) => h('button', { class: 'rir-chip big', 'data-rir': v, onclick: () => { close(); onPick(v); } }, v)))));
+}
+function rirRow(e, set) {
+  const s0 = state.active;
+  const cur = rirText(set);
+  const pick = (v) => { if (!live(s0, e, set)) return discardStale(); setRir(set, v); save(); render(); };
+  return h('div', { class: 'rir-row', 'data-code': 'SET_RIR' },
+    h('span', { class: 'small muted' }, 'RIR'),
+    RIR_VALUES.map((v) => h('button', { class: `rir-chip ${cur === v ? 'on' : ''}`, 'data-rir': v, onclick: () => pick(v) }, v)));
 }
 
 const round = (n) => Math.round(n * 100) / 100;
@@ -899,6 +922,10 @@ function toggleSet(e, exo, set) {
   // Neutrale Erfassung: Wiederholungen werden nie angenommen, sondern abgefragt.
   if (!set.done && set.r == null) {
     return askNumber(`${exo.name}: Wiederholungen`, null, (v) => { if (v == null) return; if (!live(s0, e, set) || set.done) return discardStale(); set.r = Math.round(v); markManual(set, 'r'); toggleSet(e, exo, set); }, { decimals: false });
+  }
+  // RIR ist Pflicht je Arbeitssatz (Beta-Wunsch Hussein 14.12.: Daten vollständig für die Engine). Aufwärmsätze ohne.
+  if (!set.done && needsRir(exo, set)) {
+    return askRir(exo, (v) => { if (!live(s0, e, set) || set.done) return discardStale(); setRir(set, v); toggleSet(e, exo, set); });
   }
   set.done = !set.done;
   set.ts = set.done ? Date.now() : null;
