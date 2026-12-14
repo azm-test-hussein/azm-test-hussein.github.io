@@ -1,4 +1,4 @@
-# AZM Testversion 2.0-beta.7 (Staging azm-staging)
+# AZM Testversion 2.0-beta.8 (Staging azm-staging)
 
 ERZEUGT von scripts/build-beta.mjs aus moselbruch/jabbynator. Nicht von Hand ändern.
 

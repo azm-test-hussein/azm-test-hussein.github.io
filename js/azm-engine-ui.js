@@ -1236,6 +1236,55 @@ function tracked(plan) {
 /** @param {any} st @param {any} proto */
 const progCtx = (st, proto) => ({ safety: previewSafety(), protocol: proto, exposures: exposures(), availableLoads: availableLoads(proto), asOf: localDate(), programPhase: st.plan.phase || 'regular', planVersion: String(st.planVersion) });
 
+/**
+ * Beta-Befund 14.12.: „Los geht's“ mit Engine-Plan startete eine leere Aufzeichnung. Hier die Übungen der Einheit als neutrale
+ * Einträge (ohne Gewicht/Wdh.-Vorgaben). Zuordnung: vorhandene App-Übung mit gleicher Katalog-ID bzw. gleichem Namen, sonst neu
+ * angelegt (mit Katalog-ID, wenn der echte Katalog sie kennt). @param {any} sess Engine-Einheit @returns {any[]}
+ */
+export function sessionEntries(sess) {
+  try {
+    const exs = app().exercises || {};
+    /** @type {any[]} */
+    const out = [];
+    for (const e of (sess && Array.isArray(sess.exercises) ? sess.exercises : [])) {
+      const cat = String(e.exerciseId || '').replace(/^sim\./, '');
+      let exo = Object.values(exs).find((x) => EXDB.resolveUserExercise(x).exerciseId === cat)
+        || Object.values(exs).find((x) => typeof x.name === 'string' && typeof e.name === 'string' && x.name.toLowerCase() === e.name.toLowerCase());
+      if (!exo) {
+        const proto = protocolOf(e);
+        exo = S.addExercise(e.name || cat, proto && proto.unit === 'none' ? 'reps' : 'weight');
+        if (EXDB.byId(cat) && !exo.exerciseId) exo.exerciseId = cat;
+      }
+      if (!out.some((x) => x.exId === exo.id)) out.push(S.neutralEntry(exo.id));
+    }
+    return out;
+  } catch (err) { console.error(err); return []; }
+}
+
+/**
+ * Beta-Wunsch Hussein (14.12.): Steigerungsvorschlag direkt an der Übung im laufenden Training (gleiche Engine-Entscheidung,
+ * gleiche Bestätigung wie unter Fortschritt). Ohne Engine-Plan, ohne Verlauf oder ohne Vorschlag: nichts.
+ * @param {any} exo App-Übung @returns {HTMLElement|null}
+ */
+export function trainingHint(exo) {
+  try {
+    const st = eng();
+    if (!st.plan || !st.plan.ok || !exo) return null;
+    const r = EXDB.resolveUserExercise(exo);
+    if (!r.exerciseId) return null;
+    const id = AZM_TEST_CATALOG ? `sim.${r.exerciseId}` : r.exerciseId;
+    const hit = tracked(st.plan).find((o) => o.e.exerciseId === id);
+    if (!hit) return null;
+    const dec = /** @type {any} */ (TE.recommendProgression(progCtx(st, hit.proto), db()));
+    if (accepted(hit.e, dec)) {
+      return h('div', { class: 'up-hint', 'data-code': 'AZM_TRAIN_PROG_ACCEPTED' }, `↑ Heute dran: ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit} (Steigerung übernommen)`);
+    }
+    if (dec.decision !== 'PROPOSE_LOAD_INCREASE' || !dec.proposal) return null;
+    return h('div', { class: 'up-hint stack', 'data-code': 'AZM_TRAIN_PROG', 'data-azm-prog': id },
+      h('div', {}, h('strong', {}, `↑ Steigerung möglich: ${kg(dec.proposal.currentLoad)} → ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit}`)),
+      h('button', { class: 'btn small', 'data-action': 'azm-train-prog-open', disabled: U.busy, onclick: () => openProg(hit.e, hit.proto, dec) }, 'Vorschlag ansehen'));
+  } catch (e) { console.error(e); return null; }
+}
 /** Beta-Befund: bereits bestätigte Steigerung sichtbar machen statt erneut anzubieten. @param {any} e @param {any} dec */
 const accepted = (e, dec) => !!(dec.proposal && e.load && e.load.source === 'accepted_progression' && e.load.value === dec.proposal.nextLoad);
 function progressSection() {
@@ -1313,28 +1362,23 @@ function todaysCheckin() {
 /** @param {any} rec */
 const assess = (rec) => /** @type {any} */ (TE.assessReadiness({ safety: previewSafety(), phase: (eng().plan && eng().plan.phase) || 'regular', session: { sessionId: rec.sessionId, plannedStart: rec.recordedAt }, preCheckin: rec, safetyReports: [] }));
 
+/** Start: kein Fragebogen mehr (Beta-Wunsch 14.12.: Fragen kommen beim Trainingsstart). Nur die heutige Einschätzung, wenn vorhanden. */
 function checkinCard() {
   const saved = todaysCheckin();
+  const m = msgEl('home');
+  if (!saved) return m ? h('div', { class: 'card stack', 'data-code': 'AZM_CHECKIN' }, m) : null;
+  const r = assess(saved);
   const card = h('div', { class: 'card stack', 'data-code': 'AZM_CHECKIN' },
-    h('h2', {}, 'Wie fühlst du dich heute?'),
-    h('p', { class: 'small muted' }, 'Freiwillig. Jede Angabe kann „keine Angabe“ bleiben – das zählt als unbekannt, nie als „gut“.'),
-    ...CHECKIN_FIELDS.map(([k, label, opts]) => h('div', { class: 'stack', 'data-field': k },
-      h('div', { class: 'small' }, label),
-      h('div', { class: 'chips' }, [['', 'keine Angabe'], ...opts].map(([v, l]) => chip(l, (U.checkin[k] || '') === v, () => { if (v) U.checkin[k] = v; else delete U.checkin[k]; U.rerender(); }, { 'data-value': v }))))),
-    h('button', { class: 'btn primary block', 'data-action': 'azm-checkin-save', onclick: () => savePreCheckin(U.checkin, 'home') }, 'Einschätzen'));
-  if (saved) {
-    const r = assess(saved);
-    card.append(h('div', { class: 'stack', 'data-code': 'AZM_READINESS', 'data-decision': r.decision },
-      h('div', { class: 'group-label' }, 'Einschätzung der Engine (heute)'),
+    h('div', { class: 'stack', 'data-code': 'AZM_READINESS', 'data-decision': r.decision },
+      h('div', { class: 'group-label' }, 'Wie du dich heute fühlst'),
       h('div', {}, CHECKIN_FIELDS.map(([k, label, opts]) => {
         const hit = opts.find(([v]) => v === saved[k]);
         return h('div', { class: 'list-row small', 'data-summary': k }, h('span', { class: 'grow' }, label), h('span', {}, hit ? hit[1] : 'unbekannt'));
       })),
-      ...r.explanation.map((/** @type {string} */ t) => h('p', { class: r.decision === 'SAFETY_BLOCK' || r.decision === 'EMERGENCY_STOP' ? 'warnbox' : '' }, t)),
+      ...r.explanation.map((/** @type {string} */ t) => h('p', { class: r.decision === 'SAFETY_BLOCK' || r.decision === 'EMERGENCY_STOP' ? 'warnbox' : 'small' }, t)),
       h('p', { class: 'small' }, `Steigerung heute: ${r.progressionAllowed ? 'möglich (nur mit Bestätigung)' : 'nicht vorgesehen'}`),
       h('p', { class: 'small muted' }, 'Kein Score, keine Diagnose.')));
-  }
-  const m = msgEl('home'); if (m) card.append(m);
+  if (m) card.append(m);
   return card;
 }
 

@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.7';
+const VERSION = '2.0-beta.8';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -393,7 +393,7 @@ function renderHome() {
     // Übernommener Engine-Plan gilt auch auf der Startseite (wie im Coach). Gestartet wird die Aufzeichnung; die
     // Engine ordnet sie danach der Einheit zu. Der App-Wochenplan bleibt als Vorlage unter „Extra oder Cardio“.
     const nextTxt = ep.next ? `Als Nächstes: ${S.WEEKDAYS[ep.nextWeekday]} – ${sessionLabel(ep.next)}` : null;
-    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); withCheckin(() => { if (!state.active) S.startRecording(sessionLabel(s)); openIdx = 0; go('#/training'); }); });
+    const rec = (/** @type {any} */ s) => fresh(() => { unlockAudio(); withCheckin(() => { if (!state.active) { const a = S.startRecording(sessionLabel(s)); if (azmUi && !a.entries.length) { a.entries = azmUi.sessionEntries(s); save(); } } openIdx = 0; go('#/training'); }); });
     const info = (/** @type {any} */ s) => { const m = ep.minutes(s); const n = Array.isArray(s.exercises) ? s.exercises.length : 0; return `${n} Übungen${m ? ` · ca. ${m} Min` : ''}`; };
     if (plan.doneToday) put(hero('Heute · erledigt ✓', plan.doneToday.dayName, nextTxt, 'Extra', chooseDay));
     else if (ep.today) put(hero(`Heute · ${S.WEEKDAYS[S.weekdayIndex()]}`, sessionLabel(ep.today), info(ep.today), 'Los geht\'s', rec(ep.today),
@@ -833,6 +833,10 @@ function entryCard(e, i) {
 
   if (e.cardio) card.append(cardioBlock(e));
   else {
+    // Steigerungsvorschlag der Engine direkt an der Übung (nur mit Engine-Schalter und ohne aktuelle Sicherheitsmeldung).
+    if (AZM_ENGINE_UI && !azmUi) azmSection('load');
+    const ph = AZM_ENGINE_UI && azmUi && !SG.currentNotice(state) ? azmUi.trainingHint(exo) : null;
+    if (ph) card.append(ph);
     if (e.sets.some((x) => x.up && !x.done) && SG.released(SG.gate(state, 'app.progressionBadge'))) card.append(h('div', { class: 'up-hint' }, '↑ Letztes Mal alle Ziel-Wdh. geschafft: Gewicht ist um einen Schritt erhöht.'));
     let n = 0;
     e.sets.forEach((set, si) => {
