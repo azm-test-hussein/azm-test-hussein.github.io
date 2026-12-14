@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.10';
+const VERSION = '2.0-beta.11';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -620,15 +620,26 @@ function suppToday() {
   const card = h('div', { class: 'card stack' },
     h('div', { class: 'row between' }, h('h2', {}, 'Supplemente'), h('span', { class: 'pill' }, `${done}/${due.length}`)),
     h('div', { class: 'small muted' }, training ? 'Heute ist Trainingstag' : 'Heute ist Ruhetag'));
-  for (const g of groups) {
-    const list = due.filter((s) => s.time === g);
-    if (!list.length) continue;
-    card.append(h('div', { class: 'group-label' }, TIMES[g]));
-    list.forEach((s) => card.append(suppRow(s)));
+  // Beta-Wunsch Hussein (14.12.): kompakt – zuerst nur die nächsten offenen (max. 4), alles weitere per „Mehr anzeigen“.
+  const ordered = groups.flatMap((g) => due.filter((s) => s.time === g));
+  const open = ordered.filter((s) => !S.suppDone(s.id));
+  if (!suppAll) {
+    if (!open.length) card.append(h('div', { class: 'small ok' }, 'Für heute alles abgehakt ✓'));
+    open.slice(0, 4).forEach((s) => card.append(suppRow(s)));
+  } else {
+    for (const g of groups) {
+      const list = due.filter((s) => s.time === g);
+      if (!list.length) continue;
+      card.append(h('div', { class: 'group-label' }, TIMES[g]));
+      list.forEach((s) => card.append(suppRow(s)));
+    }
+    card.append(addBtn);
   }
-  card.append(addBtn);
+  card.append(h('button', { class: 'btn ghost block small', 'data-action': 'supps-more', onclick: () => { suppAll = !suppAll; render(); } },
+    suppAll ? 'Weniger anzeigen' : `Mehr anzeigen (${due.length})`));
   return card;
 }
+let suppAll = false;
 
 function suppRow(s, rerender = render) {
   const done = S.suppDone(s.id);
