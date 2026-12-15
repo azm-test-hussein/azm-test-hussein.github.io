@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.16';
+const VERSION = '2.0-beta.17';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -954,7 +954,8 @@ function setRow(e, exo, set, si, label, target) {
   const rv = set.r ?? (g ? g.r : null);
   const gw = set.w == null && g && g.w != null;
   const gr = set.r == null && g && g.r != null;
-  return h('div', { class: `set ${set.done ? 'done' : ''} ${set.warm ? 'warm' : ''}` },
+  const isCurrent = !set.done && !set.warm && e.sets.find((x) => !x.warm && !x.done) === set && !SG.currentNotice(state);
+  return h('div', { class: `set ${set.done ? 'done' : ''} ${set.warm ? 'warm' : ''} ${isCurrent ? 'current' : ''}` },
     h('div', { class: 'set-label' }, h('b', {}, label), target !== '' && h('small', {}, String(target))),
     showW
       ? stepper(wv == null ? '–' : fmtKg(wv),
@@ -967,7 +968,8 @@ function setRow(e, exo, set, si, label, target) {
       () => upd('r', () => { set.r = (rv || 0) + 1; }),
       () => askNumber(`${exo.name}: Wiederholungen`, rv, (v) => upd('r', () => { set.r = v == null ? set.r : Math.round(v); }), { decimals: false }), 'Wdh', gr),
     h('button', { class: `check ${set.done ? 'on' : ''}`, onclick: () => toggleSet(e, exo, set) }, '✓'),
-    AZM_ENGINE_UI && set.done && !set.warm && exo.type !== 'cardio' ? rirRow(e, set) : null);
+    // Wunsch Hussein 15.12.: RIR schon beim Eingeben im aktuellen Satz wählbar (wie nach dem Abhaken), nicht erst im Dialog.
+    AZM_ENGINE_UI && !set.warm && exo.type !== 'cardio' && (set.done || isCurrent) ? rirRow(e, set) : null);
 }
 
 /** RIR (Wiederholungen in Reserve) je Arbeitssatz, nur mit Engine-Schalter. 5+ = { rir: 5, rirAtLeast: true }.
@@ -983,11 +985,13 @@ function askRir(exo, onPick) {
     h('p', { class: 'small muted' }, `${exo.name}: RIR = Wiederholungen in Reserve. 0 heißt, keine einzige mehr.`),
     h('div', { class: 'rir-row' }, RIR_VALUES.map((v) => h('button', { class: 'rir-chip big', 'data-rir': v, onclick: () => { close(); onPick(v); } }, v)))));
 }
+let rirMissing = null;
 function rirRow(e, set) {
   const s0 = state.active;
   const cur = rirText(set);
-  const pick = (v) => { if (!live(s0, e, set)) return discardStale(); setRir(set, v); save(); render(); };
-  return h('div', { class: 'rir-row', 'data-code': 'SET_RIR' },
+  // RIR im aktuellen Satz gewählt, nachdem ✓ ohne RIR getippt wurde → Satz direkt abhaken.
+  const pick = (v) => { if (!live(s0, e, set)) return discardStale(); setRir(set, v); const again = rirMissing === set && !set.done; rirMissing = null; if (again) toggleSet(e, ex(e.exId), set); else { save(); render(); } };
+  return h('div', { class: `rir-row ${rirMissing === set ? 'missing' : ''}`, 'data-code': 'SET_RIR' },
     h('span', { class: 'small muted' }, 'RIR'),
     RIR_VALUES.map((v) => h('button', { class: `rir-chip ${cur === v ? 'on' : ''}`, 'data-rir': v, onclick: () => pick(v) }, v)));
 }
@@ -1013,8 +1017,10 @@ function toggleSet(e, exo, set) {
     return askNumber(`${exo.name}: Wiederholungen`, null, (v) => { if (v == null) return; if (!live(s0, e, set) || set.done) return discardStale(); set.r = Math.round(v); markManual(set, 'r'); toggleSet(e, exo, set); }, { decimals: false });
   }
   // RIR ist Pflicht je Arbeitssatz (Beta-Wunsch Hussein 14.12.: Daten vollständig für die Engine). Aufwärmsätze ohne.
+  // Wunsch Hussein 15.12.: keine Abfrage nach dem Satz – RIR steht direkt im Satz; ohne Auswahl kurzer Hinweis.
   if (!set.done && needsRir(exo, set)) {
-    return askRir(exo, (v) => { if (!live(s0, e, set) || set.done) return discardStale(); setRir(set, v); toggleSet(e, exo, set); });
+    save(); rirMissing = set; render(); toast('Bitte noch RIR wählen (wie viele Wdh. wären noch gegangen?)');
+    return;
   }
   set.done = !set.done;
   set.ts = set.done ? Date.now() : null;

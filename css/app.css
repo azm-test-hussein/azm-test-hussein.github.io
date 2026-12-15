@@ -1037,3 +1037,6 @@ body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-are
 .tiles > * { min-width: 0; }
 .tile span { text-align: center; }
 .coach-line { width: 100%; text-align: left; white-space: normal; }
+/* Aktueller Satz (15.12.): gleicher Rahmen wie ein abgehakter Satz, RIR direkt darunter */
+.set.current { background: rgba(200,169,138,.3); box-shadow: var(--press); }
+.rir-row.missing .rir-chip { box-shadow: 0 0 0 2px #b4532a inset; }
