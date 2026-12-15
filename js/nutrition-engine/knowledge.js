@@ -131,6 +131,8 @@ export const PARAMS = Object.freeze(/** @type {Record<string, Param>} */ ({
   palRange: S([1.4, 2.4], 'PAL', 'FAO_WHO_UNU_2004', 'Langfristig tragbare PAL-Werte freilebender Erwachsener'),
   palCategories: S({ sedentary: [1.4, 1.69], active: [1.7, 1.99], vigorous: [2.0, 2.4] }, 'PAL', 'FAO_WHO_UNU_2004', 'Lebensstil-Kategorien Erwachsener'),
   sportPalAddon: S(0.3, 'PAL', 'DGE_ENERGY_FAQ', 'Sport 30–60 min, 4–5×/Woche; nur im Modus PAL_INCLUDES_TRAINING als Erklärung, nie zusätzlich zu Einheitenenergie'),
+  activityPal: S({ sitting: 1.4, light: 1.6, active: 1.8, very: 2.0 }, 'PAL', 'DGE_ENERGY_FAQ', 'Bedarfsrechner-Antwort „Alltag ohne Training“ → Grundwert (DGE-Stufen: sitzend 1,4–1,5; zeitweise gehend/stehend 1,6–1,7; überwiegend gehend/stehend 1,8–1,9; körperlich anstrengend 2,0–2,4; jeweils unteres Ende)'),
+  sportPalSteps: H([{ upTo: 0, add: 0 }, { upTo: 2, add: 0.1 }, { upTo: 4, add: 0.2 }, { upTo: 99, add: 0.3 }], 'PAL', 'Training pro Woche → Zuschlag, gestaffelt bis zum DGE-Wert sportPalAddon (+0,3 bei 4–5 Einheiten); konservativ: volle 0,3 erst ab 5 Einheiten'),
   basePalMax: H(2.0, 'PAL', 'Grund-PAL ohne Sport: Obergrenze so gewählt, dass Sport (DGE +0,3) die FAO-Obergrenze 2,4 nicht übersteigt (2,0 + 0,3 < 2,4) – konservativ'),
   metKcalPerKgH: S(1.0, 'kcal/kg/h je MET', 'COMPENDIUM_2024', 'Standard-MET, keine Individualmessung'),
   metStrength: S(3.5, 'MET', 'COMPENDIUM_2024', 'Code 02054 (mehrere Übungen, 8–15 Wdh.); bewusst niedriger Wert statt 02050 (6,0)'),

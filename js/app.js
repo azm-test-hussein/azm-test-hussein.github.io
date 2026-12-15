@@ -25,7 +25,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.15';
+const VERSION = '2.0-beta.16';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -334,19 +334,21 @@ function askNewPassword() {
 function renderSetup() {
   const pending = sessionStorage.getItem('azm-gender');
   if (!state.profile.gender && (pending === 'male' || pending === 'female')) { state.profile.gender = pending; save({ silent: true }); }
+  // Schlankes Onboarding (15.12.): jede Frage nur einmal, ein empfohlener Weg (Intelligenter Plan, Fragen einzeln), kein KI-Weg
+  // ohne Freigabe. Geschlecht nur, wenn es noch nicht bekannt ist (bei der Registrierung bereits erfasst).
+  const begin = () => { state.setupDone = true; save(); };
   return h('div', { class: 'page' },
     h('h1', { class: 'logo' }, h('img', { src: 'icons/logo-stack.png', alt: 'AZM' })),
-    h('div', { class: 'card stack' }, h('h2', {}, 'Du bist …'),
-      h('p', { class: 'small muted' }, 'Danach richten sich die Bilder in der App.'),
+    state.profile.gender ? null : h('div', { class: 'card stack' }, h('h2', {}, 'Du bist …'),
+      h('p', { class: 'small muted' }, 'Danach richten sich die Bilder in der App und später die Berechnung deines Bedarfs.'),
       genderPicker(state.profile.gender, (k) => { sessionStorage.setItem('azm-gender', k); setGender(k); })),
-    h('p', { class: 'muted' }, 'Gewichte und Wiederholungen mit einem Tipp erfassen und immer sehen, was du letztes Mal geschafft hast.'),
-    h('div', { class: 'card stack' },
+    h('div', { class: 'card stack', 'data-code': 'SETUP' },
       h('h2', {}, 'Wie willst du starten?'),
-      h('button', { class: 'btn primary block', onclick: () => { S.applyTemplate(); go('#/'); } },
-        'Vorlage „5er-Split (Hussein)“ übernehmen'),
-      h('p', { class: 'small muted' }, 'Enthält alle Einheiten, Übungen und Supplemente aus dem Plan. Du kannst alles später ändern.'),
-      h('button', { class: 'btn block', onclick: () => { S.startBlank(); go('#/plan'); } }, 'Eigenen Plan erstellen'),
-      AI.canUse() ? h('button', { class: 'btn block', onclick: () => AI.runPlanWizard() }, '✨ Plan von der KI erstellen lassen') : null),
+      AZM_ENGINE_UI ? h('button', { class: 'btn primary block', 'data-action': 'setup-engine', onclick: () => { begin(); sessionStorage.setItem('azm-open-wizard', '1'); go('#/training'); } }, 'Plan für mich erstellen (empfohlen)') : null,
+      AZM_ENGINE_UI ? h('p', { class: 'small muted' }, 'Ein paar kurze Fragen nacheinander (Tage, Dauer, Ort, Erfahrung, Ausdauer). Danach steht dein Plan im Training bereit.') : null,
+      h('button', { class: `btn ${AZM_ENGINE_UI ? '' : 'primary '}block`, 'data-action': 'setup-template', onclick: () => { S.applyTemplate({ plan: true, supps: false }); go('#/'); } }, 'Vorlage „5er-Split, 5 Tage“ übernehmen'),
+      h('button', { class: 'btn block', 'data-action': 'setup-blank', onclick: () => { S.startBlank(); go('#/plan'); } }, 'Eigenen Plan zusammenstellen'),
+      !AZM_ENGINE_UI && AI.canUse() ? h('button', { class: 'btn block', onclick: () => AI.runPlanWizard() }, '✨ Plan von der KI erstellen lassen') : null),
     installHint());
 }
 
@@ -425,6 +427,12 @@ function renderHome() {
   }
 
   page.append(ringsCard());
+  // Eine begründete Empfehlung (Essen) direkt unter den Kacheln; Details im Essen-Tab.
+  if (!state.active && !homeNotice) {
+    let mh = null; try { mh = F.mealHint ? F.mealHint() : null; } catch (e) { console.error(e); }
+    if (mh && mh.text) page.append(h('button', { class: 'card stack left coach-line', 'data-code': 'HOME_HINT', onclick: () => go('#/food') },
+      h('div', {}, '💡 ', mh.text), mh.reason ? h('div', { class: 'small muted' }, mh.reason) : null));
+  }
   if (!state.active) page.append(coachSection('home') || '');
   if (!state.active) page.append(azmSection('home') || '');
   const todayExtras = S.extrasFor(new Date());
@@ -439,7 +447,7 @@ function renderHome() {
   page.append(I.homeReview() || '');
   page.append(B.homeCard() || '');
   page.append(suppToday());
-  page.append(bodyweightCard());
+  // Körpergewicht nicht mehr auf der Startseite (Wunsch Auftraggeber 15.12.); Eintragen unter Fortschritt › Körpergewicht.
   const hint = installHint(); if (hint) page.append(hint);
   const rest = h('div', { class: 'home-rest' });
   while (head.nextSibling) rest.append(head.nextSibling);
@@ -462,6 +470,8 @@ function ringsCard() {
   }
   for (const sp of state.supps) if (S.suppDone(sp.id)) { const m = F.suppMacroValues(sp); if (m) { sum.kcal += m.kcal || 0; sum.protein += m.protein || 0; } }
   const t = n.targets;
+  // Ein Kalorienziel (15.12.): Start zeigt gegessen/Ziel aus demselben Modell wie der Essen-Tab.
+  let tt = null; try { tt = F.todayTarget ? F.todayTarget() : null; } catch (e) { console.error(e); }
   const water = (n.water || {})[k] || 0;
   const wg = F.waterGoal();
   const fmtK = (v) => Math.round(v).toLocaleString('de-DE');
@@ -472,9 +482,9 @@ function ringsCard() {
   return h('div', { class: 'tiles' },
     tile('🏋️', `${done}/${goal}`, 'Woche', done / goal, '#/progress'),
     tile('🔥', String(S.streak()), 'Serie', null, '#/progress'),
-    tile('🥩', `${Math.round(sum.protein)} g`, 'Eiweiß', t ? sum.protein / t.protein : null, '#/food'),
-    tile('🍽️', fmtK(sum.kcal), 'kcal', t ? sum.kcal / t.kcal : null, '#/food'),
-    tile('💧', `${(Math.round(water / 100) / 10).toLocaleString('de-DE')} l`, 'Wasser', water / wg, '#/food'),
+    tile('🥩', `${Math.round(sum.protein)} g`, tt ? `von ${Math.round(tt.protein)} g Eiweiß` : 'Eiweiß', t ? sum.protein / t.protein : null, '#/food'),
+    tile('🍽️', fmtK(sum.kcal), tt ? `von ${fmtK(tt.kcal)} kcal` : 'kcal', tt ? sum.kcal / tt.kcal : null, '#/food'),
+    tile('💧', F.fmtWater ? F.fmtWater(water) : `${(Math.round(water / 100) / 10).toLocaleString('de-DE')} l`, 'Wasser', water / wg, '#/food'),
     tile('💊', `${suppsDone}/${due.length}`, 'Supps', due.length ? suppsDone / due.length : null, '#/'));
 }
 
@@ -483,7 +493,7 @@ function onboardingCard() {
   if (state.onboardingHidden) return null;
   const r = (state.settings.reminders || {});
   const steps = [
-    ['Trainingsplan wählen', true, () => go('#/plan')],
+    ['Trainingsplan erstellen', !!S.planSource(), () => { sessionStorage.setItem('azm-open-wizard', '1'); go('#/training'); }],
     ['Kalorien- und Eiweißbedarf ermitteln', !!F.N().targets, () => F.runQuestionnaire()],
     ['Supplemente prüfen oder eintragen', !!state.onboardingSupps || state.supps.some((x) => x.macros || x.nutrients), () => { state.onboardingSupps = true; save({ silent: true }); go('#/supps'); }],
     ['App auf den Home-Bildschirm legen', isStandalone(), () => openSheet('Auf den Home-Bildschirm', h('p', {}, /android/i.test(navigator.userAgent) ? 'In Chrome oben rechts auf ⋮ und dann „App installieren“.' : 'In Safari unten auf Teilen (Quadrat mit Pfeil) und dann „Zum Home-Bildschirm“. Danach die App von dort öffnen.'))],
@@ -508,8 +518,8 @@ function chooseDay() {
     h('button', { class: 'btn block left', onclick: fresh(() => { close(); start(null); }) },
       h('span', { class: 'grow' }, h('div', {}, '➕ Freies Training'), h('div', { class: 'small muted' }, 'Übungen selbst zusammenstellen'))),
     h('div', { class: 'small muted' }, 'Oder eine Einheit aus deinem Plan:'),
-    state.days.filter((d) => !d.rest).map((d) =>
-      h('button', { class: 'btn block left', onclick: fresh(() => { close(); start(d.id); }) }, d.name))));
+    S.planDays().map((d) =>
+      h('button', { class: 'btn block left', onclick: fresh(() => { close(); withCheckin(() => start(d.id)); }) }, d.name))));
 }
 
 function planExtra(date) {
@@ -526,7 +536,7 @@ function planExtra(date) {
     h('button', { class: 'btn primary block left', onclick: () => add({ t: 'cardio' }, close) },
       h('span', { class: 'grow' }, h('div', {}, '🏃 Cardio'), h('div', { class: 'small' }, 'Laufband, Rad, Crosstrainer …'))),
     h('div', { class: 'small muted' }, 'Oder eine Einheit aus deinem Plan:'),
-    state.days.filter((d) => !d.rest).map((d) => h('button', { class: 'btn block left', onclick: () => add({ t: 'day', dayId: d.id }, close) }, d.name)),
+    S.planDays().map((d) => h('button', { class: 'btn block left', onclick: () => add({ t: 'day', dayId: d.id }, close) }, d.name)),
     k !== dayKey() ? null : h('button', { class: 'btn ghost block', onclick: fresh(() => { close(); start(null); }) }, '➕ Freies Training jetzt starten')));
 }
 
@@ -554,14 +564,19 @@ function startCardio() {
 }
 
 /** Einheit des Engine-Plans starten: erst Check-in-Fragen, dann Aufzeichnung mit den Übungen der Einheit. */
-function startEngine(sess) {
+function startEngine(sess, checkedIn = false) {
   unlockAudio();
   const begin = () => {
-    if (!state.active) { const a = S.startRecording(sessionLabel(sess)); if (azmUi && !a.entries.length) { a.entries = azmUi.sessionEntries(sess); save(); } }
+    if (!state.active) {
+      const day = S.planDays().find((d) => d.engine === sess) || { id: Number.isInteger(sess.weekday) ? `eng:${sess.weekday}` : null, name: sessionLabel(sess) };
+      if (!S.startGuided(day, azmUi ? azmUi.sessionEntries(sess) : [])) { blockedStart(); return; }
+    }
     openIdx = 0; go('#/training');
   };
   // Beta 15.12.: nach dem Check-in fragt die Engine fällige Steigerungen einzeln ab (nur wenn es welche gibt).
-  withCheckin(() => (azmUi && !state.active ? azmUi.askProgressions(sess, begin) : begin()));
+  const go2 = () => (azmUi && !state.active ? azmUi.askProgressions(sess, begin) : begin());
+  if (checkedIn) { if (azmUi) go2(); else import('./azm-engine-ui.js').then((m) => { if (!azmUi) { azmUi = m; m.init({ rerender: () => render() }); } go2(); }).catch(begin); return; }
+  withCheckin(go2);
 }
 
 /** Beim Trainingsstart zuerst „Wie fühlst du dich heute?“ (Schritt für Schritt, überspringbar; nur mit Engine-Schalter).
@@ -578,6 +593,17 @@ function withCheckin(fn) {
 function start(dayId) {
   unlockAudio();
   if (state.active) { go('#/training'); return false; }
+  const day = dayId ? S.dayById(dayId) : null;
+  if (day && day.engine) { startEngine(day.engine, true); return true; }
+  if (day) {
+    // Eigener Plan: geführt mit Planübungen, Satzzahl und Pause (gleicher Ablauf wie beim Intelligenten Plan).
+    const entries = day.items.filter((it) => ex(it.exId)).map((it) => S.guidedEntry({ exId: it.exId, sets: (it.targets || []).length || 3,
+      reps: (it.targets || []).length ? (new Set(it.targets.map(String)).size === 1 ? String(it.targets[0]) : it.targets.join('/')) : null,
+      restSec: ex(it.exId).rest || state.settings.defaultRest, optional: it.optional, ss: it.ss }));
+    if (!S.startGuided(day, entries)) { blockedStart(); return false; }
+    openIdx = 0; go('#/training'); CO.afterStart(state.active);
+    return true;
+  }
   if (!S.startSession(dayId)) { blockedStart(); return false; }
   openIdx = 0;
   go('#/training');
@@ -668,16 +694,6 @@ function kcalHint(s) {
   return m && m.kcal ? ` · ${Math.round(m.kcal)} kcal` : '';
 }
 
-function bodyweightCard() {
-  const last = state.bodyweight[state.bodyweight.length - 1];
-  const todayEntry = last && last.date === dayKey() ? last : null;
-  return h('div', { class: 'card row between' },
-    h('div', {}, h('div', { class: 'muted small' }, 'Körpergewicht'),
-      h('strong', {}, last ? `${fmtKg(last.kg)} kg` : '–'),
-      last && h('span', { class: 'muted small' }, ` · ${fmtDate(last.date + 'T12:00')}`)),
-    h('button', { class: 'btn', onclick: () => askBodyweight(last) }, todayEntry ? 'Ändern' : 'Eintragen'));
-}
-
 function askBodyweight(last) {
   askNumber('Körpergewicht heute', last ? last.kg : null, (kg) => {
     if (kg == null) return;
@@ -755,15 +771,16 @@ function renderTraining() {
       coachSection('training'),
       weekAheadCard(),
       azmSection('training'),
+      (() => { if (azmUi && sessionStorage.getItem('azm-open-wizard') && S.planSource() !== 'engine') { sessionStorage.removeItem('azm-open-wizard'); setTimeout(() => azmUi.openPlanWizard(), 50); } return null; })(),
       SCU.entryButton(() => state, 'training'),
       h('div', { class: 'card stack' }, h('h2', {}, main ? 'Oder etwas anderes' : 'Training starten'),
         h('button', { class: 'btn block left', onclick: fresh(startCardio) },
           h('span', { class: 'grow' }, h('div', {}, '🏃 Nur Cardio'), h('div', { class: 'small muted' }, 'Laufband, Rad, Crosstrainer …'))),
         h('button', { class: 'btn block left', onclick: fresh(() => start(null)) },
           h('span', { class: 'grow' }, h('div', {}, '➕ Freies Training'), h('div', { class: 'small muted' }, 'Übungen selbst zusammenstellen'))),
-        state.days.filter((d) => !d.rest && (!main || d.id !== main.id)).map((d) =>
+        S.planDays().filter((d) => (!main || d.id !== main.id) && (!epToday || d.engine !== epToday)).map((d) =>
           h('button', { class: 'btn block left', onclick: fresh(() => withCheckin(() => start(d.id))) },
-            h('span', { class: 'grow' }, h('div', {}, d.name), h('div', { class: 'small muted' }, `${d.items.length} Übungen`)), h('span', { class: 'muted' }, '›')))),
+            h('span', { class: 'grow' }, h('div', {}, d.name), h('div', { class: 'small muted' }, `${d.engine ? (d.engine.exercises || []).length : d.items.length} Übungen`)), h('span', { class: 'muted' }, '›')))),
       recentSessions());
   }
   if (notice) stopTimer(); // keine Pausen-Uhr „los!“ bei Stop/Dringend/Notfall
@@ -794,7 +811,8 @@ function renderTraining() {
     return page;
   }
 
-  if (s.mode === 'neutral' || notice) page.append(h('div', { class: 'light-banner small', 'data-code': 'NEUTRAL_RECORDING' }, notice
+  if (s.guided && !notice) page.append(h('div', { class: 'light-banner small', 'data-code': 'GUIDED' }, 'Die Übungen aus deinem Plan sind geladen, deine Werte vom letzten Mal stehen schon drin. Passt es, einfach ✓ tippen. Danach läuft die Pause.'));
+  else if (s.mode === 'neutral' || notice) page.append(h('div', { class: 'light-banner small', 'data-code': 'NEUTRAL_RECORDING' }, notice
     ? 'Hier kannst du bereits Erledigtes eintragen oder korrigieren. AZM schlägt keine Gewichte, Wiederholungen oder Steigerungen vor.'
     : 'Freie Aufzeichnung: AZM schlägt derzeit keine Gewichte, Wiederholungen oder Steigerungen vor. Trag ein, was du tatsächlich gemacht hast.'));
   // P0.1b.3 (B07/B10): Hinweis auf 60 %/Tagesform nur mit Freigabe, nie über ein gespeichertes Flag.
@@ -862,6 +880,11 @@ function entryCard(e, i) {
   if (!open) return card;
 
   if (exo.note) card.append(h('div', { class: 'note', onclick: () => editNote(exo) }, '📝 ', exo.note));
+  if (e.plan && !e.cardio) {
+    const pl = e.plan;
+    const rest = pl.restSec ? (pl.restSec >= 60 ? `${Math.round(pl.restSec / 30) / 2} Min`.replace('.', ',') : `${pl.restSec} s`) : null;
+    card.append(h('div', { class: 'small muted', 'data-code': 'PLAN_LINE' }, `Plan: ${[`${pl.sets} Sätze`, pl.reps ? `${pl.reps} Wdh.` : null, pl.rir ? `Reserve ${pl.rir}` : null, rest ? `Pause ${rest}` : null].filter(Boolean).join(' · ')}`));
+  }
   if (hist.length) {
     card.append(h('div', { class: 'hist' }, hist.map((x) => h('div', {},
       h('span', { class: 'muted' }, fmtDate(x.date) + ': '), histLine(x.entry)))));
@@ -903,29 +926,46 @@ function histLine(entry) {
   return workingSets(entry).map((x) => (x.w ? `${fmtKg(x.w)}×${x.r}` : `${x.r}`)).join(' · ');
 }
 
+/** Eigene Vorwerte als Vorbelegung (Entscheidung Hussein 15.12.): erst beim Abhaken übernommen. Bestätigte Plan-Last
+ * (übernommene Steigerung) hat Vorrang vor dem letzten Gewicht. Bei aktueller Sicherheitsmeldung nichts. */
+function ghostOf(e, exo, set) {
+  if (set.done || set.warm || exo.type === 'cardio' || SG.currentNotice(state)) return null;
+  const i = e.sets.filter((x) => !x.warm).indexOf(set);
+  const last = S.lastValues(e.exId, Math.max(0, i));
+  const planW = e.plan && e.plan.load != null && exo.type === 'weight' ? e.plan.load : null;
+  const w = set.w == null ? (planW ?? (last ? last.w : null)) : null;
+  const r = set.r == null ? (last ? last.r : null) : null;
+  return w == null && r == null ? null : { w, r };
+}
+
 function setRow(e, exo, set, si, label, target) {
   const showW = exo.type === 'weight' || (exo.type === 'reps' && set.w);
-  const stepper = (val, onMinus, onPlus, onTap, unit) => h('div', { class: 'stepper' },
+  const stepper = (val, onMinus, onPlus, onTap, unit, ghost = false) => h('div', { class: 'stepper' },
     h('button', { class: 'sbtn', onclick: onMinus, disabled: set.done }, '−'),
-    h('button', { class: 'sval', onclick: onTap, disabled: set.done }, h('span', {}, val), h('small', {}, unit)),
+    h('button', { class: ghost ? 'sval ghost' : 'sval', onclick: onTap, disabled: set.done, title: ghost ? 'Wert vom letzten Mal' : '' }, h('span', {}, val), h('small', {}, unit)),
     h('button', { class: 'sbtn', onclick: onPlus, disabled: set.done }, '+'));
   // P0.1b.4 (B14): Herkunft je Feld – nur das geänderte Feld (w oder r) gilt als manuelle Eingabe.
   // P0.1b.4 (B16): Verzögerte Dialoge/Callbacks ändern nichts mehr, wenn Session, Eintrag oder Satz nicht mehr aktuell
   // sind oder der Satz inzwischen bestätigt ist.
   const s0 = state.active;
   const upd = (field, fn) => { if (!live(s0, e, set) || set.done) return discardStale(); fn(); markManual(set, field); save(); render(); };
+  const g = ghostOf(e, exo, set);
+  const wv = set.w ?? (g ? g.w : null);
+  const rv = set.r ?? (g ? g.r : null);
+  const gw = set.w == null && g && g.w != null;
+  const gr = set.r == null && g && g.r != null;
   return h('div', { class: `set ${set.done ? 'done' : ''} ${set.warm ? 'warm' : ''}` },
     h('div', { class: 'set-label' }, h('b', {}, label), target !== '' && h('small', {}, String(target))),
     showW
-      ? stepper(fmtKg(set.w),
-        () => upd('w', () => { set.w = Math.max(0, round((set.w || 0) - exo.step)); set.up = false; }),
-        () => upd('w', () => { set.w = round((set.w || 0) + exo.step); }),
-        () => askNumber(`${exo.name}: Gewicht`, set.w, (v) => upd('w', () => { set.w = v; set.up = false; }), { unit: 'kg' }), 'kg')
+      ? stepper(wv == null ? '–' : fmtKg(wv),
+        () => upd('w', () => { set.w = Math.max(0, round((wv || 0) - exo.step)); set.up = false; }),
+        () => upd('w', () => { set.w = round((wv || 0) + exo.step); }),
+        () => askNumber(`${exo.name}: Gewicht`, wv, (v) => upd('w', () => { set.w = v; set.up = false; }), { unit: 'kg' }), 'kg', gw)
       : h('button', { class: 'btn ghost small addw', onclick: () => askNumber('Zusatzgewicht', null, (v) => upd('w', () => { set.w = v; }), { unit: 'kg' }), disabled: set.done }, '+ kg'),
-    stepper(String(set.r ?? '–'),
-      () => upd('r', () => { set.r = Math.max(0, (set.r || 0) - 1); }),
-      () => upd('r', () => { set.r = (set.r || 0) + 1; }),
-      () => askNumber(`${exo.name}: Wiederholungen`, set.r, (v) => upd('r', () => { set.r = v == null ? set.r : Math.round(v); }), { decimals: false }), 'Wdh'),
+    stepper(String(rv ?? '–'),
+      () => upd('r', () => { set.r = Math.max(0, (rv || 0) - 1); }),
+      () => upd('r', () => { set.r = (rv || 0) + 1; }),
+      () => askNumber(`${exo.name}: Wiederholungen`, rv, (v) => upd('r', () => { set.r = v == null ? set.r : Math.round(v); }), { decimals: false }), 'Wdh', gr),
     h('button', { class: `check ${set.done ? 'on' : ''}`, onclick: () => toggleSet(e, exo, set) }, '✓'),
     AZM_ENGINE_UI && set.done && !set.warm && exo.type !== 'cardio' ? rirRow(e, set) : null);
 }
@@ -959,6 +999,12 @@ function toggleSet(e, exo, set) {
   // P0.1b.3/P0.1b.4 (B16): veralteter Callback nach Ende/Wechsel der Session oder nach Entfernen des Satzes ändert nichts.
   if (!live(undefined, e, set)) return discardStale();
   const s0 = state.active;
+  // Vorbelegung mit eigenen Vorwerten: Abhaken = Bestätigung, ab dann gelten sie als eingegeben.
+  if (!set.done) {
+    const g = ghostOf(e, exo, set);
+    if (g && g.w != null && set.w == null && exo.type === 'weight') { set.w = g.w; markManual(set, 'w'); }
+    if (g && g.r != null && set.r == null) { set.r = g.r; markManual(set, 'r'); }
+  }
   if (!set.done && exo.type === 'weight' && set.w == null) {
     return askNumber(`${exo.name}: Gewicht`, null, (v) => { if (v == null) return; if (!live(s0, e, set) || set.done) return discardStale(); set.w = v; markManual(set, 'w'); toggleSet(e, exo, set); }, { unit: 'kg' });
   }
@@ -981,6 +1027,7 @@ function toggleSet(e, exo, set) {
       scrollToOpen = true;
     }
     const more = state.active.entries.some((x) => !entryDone(x));
+    const restSec = (e.plan && e.plan.restSec) || exo.rest || state.settings.defaultRest;
     const idx = state.active.entries.indexOf(e);
     const pi = partnerOf(idx);
     const partner = pi >= 0 ? state.active.entries[pi] : null;
@@ -991,7 +1038,7 @@ function toggleSet(e, exo, set) {
     } else if (pi > idx && partner && !entryDone(partner) && !set.warm) {
       stopTimer();
       toast(`⛓ Weiter mit ${ex(partner.exId).name}`);
-    } else if (more) startTimer(exo.rest || state.settings.defaultRest);
+    } else if (more && !set.warm) startTimer(restSec);
   }
   save();
   render();
@@ -1750,7 +1797,7 @@ function renderSettings() {
     h('p', { class: 'small muted' }, 'Bestimmt die Hintergrundbilder in der ganzen App.'),
     genderPicker(state.profile.gender || genderOf(), setGender)));
   page.append(h('div', { class: 'card stack' },
-    h('a', { class: 'list-row', href: '#/plan' }, h('span', { class: 'grow' }, '🗓 Trainingsplan bearbeiten'), '›'),
+    S.planSource() === 'engine' ? null : h('a', { class: 'list-row', href: '#/plan' }, h('span', { class: 'grow' }, '🗓 Eigenen Trainingsplan bearbeiten'), '›'),
     h('a', { class: 'list-row', href: '#/supps' }, h('span', { class: 'grow' }, '💊 Supplemente bearbeiten'), '›'),
     P6_PREVIEW ? h('a', { class: 'list-row', href: '#/azm-preview', 'data-code': 'P6_NAV' }, h('span', { class: 'grow' }, '🧪 Interne Vorschau (synthetisch)'), '›') : null,
     h('button', { class: 'list-row', onclick: () => askNumber('Standard-Pause für neue Übungen (Sekunden)', st.defaultRest, (v) => { if (v) { st.defaultRest = Math.round(v); save(); render(); } }, { decimals: false }) },
@@ -2047,17 +2094,19 @@ function importBackup() {
 // ---------------- Plan bearbeiten ----------------
 function renderPlan(dayId) {
   if (dayId) return renderDayEditor(dayId);
-  const w = S.week();
+  const w = S.customWeek();
   const days = state.days;
   const todayIdx = S.weekdayIndex();
   const page = h('div', { class: 'page' },
     h('div', { class: 'top' }, h('a', { class: 'btn ghost', href: '#/settings' }, '‹ Profil')),
     h('h1', {}, 'Trainingsplan'),
     h('p', { class: 'small muted' }, 'Tippe auf einen Wochentag, um ihm eine Einheit zuzuweisen oder ihn dauerhaft mit einem anderen Tag zu tauschen.'),
-    h('div', { class: 'card stack ai-card' },
-      h('div', {}, h('strong', {}, '✨ Plan mit KI erstellen'), h('div', { class: 'small muted' }, '6 kurze Fragen, dann baut die KI dir einen passenden Wochenplan. Du kannst ihn danach frei bearbeiten.')),
-      h('button', { class: 'btn primary block', onclick: () => AI.runPlanWizard() }, 'Fragen starten'),
-      state.planBackup ? h('button', { class: 'btn ghost block', onclick: () => AI.restoreBackup() }, '↩ Vorherigen Plan wiederherstellen') : null));
+    S.planSource() === 'engine' ? h('p', { class: 'note small', 'data-code': 'CUSTOM_PLAN_INACTIVE' }, 'Dein Intelligenter Plan ist aktiv und gilt überall. Dieser eigene Plan bleibt gespeichert, wird aber gerade nicht verwendet.') : null,
+    AZM_ENGINE_UI ? (state.planBackup ? h('button', { class: 'btn ghost block', onclick: () => AI.restoreBackup() }, '↩ Vorherigen Plan wiederherstellen') : null)
+      : h('div', { class: 'card stack ai-card' },
+        h('div', {}, h('strong', {}, '✨ Plan mit KI erstellen'), h('div', { class: 'small muted' }, 'Ein paar kurze Fragen, dann baut die KI dir einen passenden Wochenplan. Du kannst ihn danach frei bearbeiten.')),
+        h('button', { class: 'btn primary block', onclick: () => AI.runPlanWizard() }, 'Fragen starten'),
+        state.planBackup ? h('button', { class: 'btn ghost block', onclick: () => AI.restoreBackup() }, '↩ Vorherigen Plan wiederherstellen') : null));
   const weekCard = h('div', { class: 'card stack' }, h('h2', {}, 'Woche'));
   S.WEEKDAYS.forEach((wd, i) => {
     const d = S.dayById(w[i]);
@@ -2078,12 +2127,12 @@ function renderPlan(dayId) {
   });
   unitCard.append(h('button', { class: 'btn block', onclick: () => askText('Neue Einheit', '', (n) => { if (!n) return; const d = { id: S.uid(), name: n, rest: false, items: [] }; days.push(d); save(); go(`#/plan/${d.id}`); }, { placeholder: 'z. B. Brust & Bizeps' }) }, '+ Neue Einheit'));
   page.append(weekCard, unitCard,
-    h('button', { class: 'btn ghost block', onclick: () => confirmSheet('Vorlage laden?', 'Ersetzt deinen Plan durch den 5er-Split. Dein Trainingsverlauf bleibt erhalten.', 'Vorlage laden', () => { S.applyTemplate({ plan: true, supps: false }); render(); }) }, 'Vorlage „5er-Split (Hussein)“ laden'));
+    h('button', { class: 'btn ghost block', onclick: () => confirmSheet('Vorlage laden?', 'Ersetzt deinen Plan durch den 5er-Split. Dein Trainingsverlauf bleibt erhalten.', 'Vorlage laden', () => { S.applyTemplate({ plan: true, supps: false }); render(); }) }, 'Vorlage „5er-Split, 5 Tage“ laden'));
   return page;
 }
 
 function assignWeekday(i) {
-  const w = S.week();
+  const w = S.customWeek();
   openSheet(S.WEEKDAYS[i], (close) => h('div', { class: 'stack' },
     state.days.map((d) => h('button', { class: `btn block left choice ${w[i] === d.id ? 'sel' : ''}`, onclick: () => { w[i] = d.id; save(); close(); render(); } }, d.name)),
     h('button', { class: `btn block left choice ${w[i] == null ? 'sel' : ''}`, onclick: () => { w[i] = null; save(); close(); render(); } }, '😴 Ruhetag'),
@@ -2101,7 +2150,7 @@ function editDay(d) {
     h('button', { class: 'btn block left', onclick: () => { close(); go(`#/plan/${d.id}`); } }, 'Übungen bearbeiten'),
     h('button', { class: 'btn danger block left', onclick: () => { close(); confirmSheet('Einheit löschen?', `„${d.name}“ wird aus dem Plan entfernt, die Wochentage werden zu Ruhetagen. Dein Verlauf bleibt erhalten.`, 'Löschen', () => {
       state.days = state.days.filter((x) => x !== d);
-      const w = S.week();
+      const w = S.customWeek();
       for (let k = 0; k < 7; k++) if (w[k] === d.id) w[k] = null;
       save(); render();
     }, true); } }, 'Löschen')));
@@ -2179,7 +2228,7 @@ function renderSuppEditor() {
   if (!state.supps.length) card.append(h('p', { class: 'muted' }, 'Noch keine Supplemente.'));
   page.append(card,
     h('button', { class: 'btn primary block', onclick: () => editSupp(null) }, '+ Supplement'),
-    h('button', { class: 'btn ghost block', onclick: () => confirmSheet('Vorlage laden?', 'Ersetzt deine Supplement-Liste durch die Vorlage aus Husseins Plan.', 'Vorlage laden', () => { S.applyTemplate({ plan: false, supps: true }); render(); }) }, 'Vorlage laden'));
+    h('button', { class: 'btn ghost block', onclick: () => confirmSheet('Vorlage laden?', 'Ersetzt deine Supplement-Liste durch die Supplement-Vorlage.', 'Vorlage laden', () => { S.applyTemplate({ plan: false, supps: true }); render(); }) }, 'Vorlage laden'));
   return page;
 }
 

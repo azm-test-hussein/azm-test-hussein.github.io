@@ -1025,3 +1025,15 @@ body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-are
 /* Monatsbericht (Beta 14.12.): Kennzahlen ohne Umbruch, Abschnitte kompakt */
 .month-stats .stat strong { font-size: 20px; white-space: nowrap; }
 .month-sec .list-row { padding-top: 8px; padding-bottom: 8px; }
+
+/* Ernährung: ein Tagesziel + höchstens ein Coach-Vorschlag beim Essen (Paket Punkt 3/5) */
+.coach-hint { border-left: 4px solid var(--accent, #5a3a28); }
+.coach-hint .coach-actions { gap: 8px; flex-wrap: wrap; }
+.day-target-head { gap: 2px; }
+.day-target-head p { margin: 0; }
+
+/* Geführtes Training (15.12.): eigene Vorwerte sichtbar, aber erst mit ✓ übernommen */
+.sval.ghost span { opacity: .55; font-style: italic; }
+.tiles > * { min-width: 0; }
+.tile span { text-align: center; }
+.coach-line { width: 100%; text-align: left; white-space: normal; }

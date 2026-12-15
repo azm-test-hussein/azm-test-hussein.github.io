@@ -8,8 +8,8 @@
 //    Lizenz je Datensatz (provenance.license), Namensnennung je Quelle in FOOD_DATA_META.sources[].attribution.
 //  * carbs ist ein Alias von carbsAvailable (verfügbare Kohlenhydrate, EU-Definition, ohne Ballaststoffe) – passend zu den
 //    Zielen der Ziel-Engine (KH-Energie = kcal − 4·Eiweiß − 9·Fett, 4 kcal/g).
-//  * verified = true heißt nur: Werte sind wörtlich aus der Quelle rückverfolgbar. Fachliche Freigabe fürs Produkt fehlt:
-//    provenance.status = 'draft'. Wie bei der Exercise DB (recommendable) dürfen Entwürfe nur im Testbetrieb genutzt werden.
+//  * verified = true heißt: Werte sind wörtlich aus der Quelle rückverfolgbar. Fachliche Freigabe fürs Produkt: provenance.status
+//    = 'released' (Auftraggeber, Prüfliste D, 15.12.2026). Entwürfe ('draft') nur im Testbetrieb.
 //  * Synthetische Testlebensmittel (sim-foods.js, IDs „sim.“) sind nie echte Daten und nur im Testbetrieb zulässig.
 //  * Planwerte aus der Datenbank sind immer „estimated“; vom Nutzer protokollierte Werte sind „documented“.
 import { FOOD_RECORDS, FOOD_DATA_META } from './foods.data.js';

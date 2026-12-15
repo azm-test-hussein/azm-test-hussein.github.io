@@ -19,7 +19,7 @@ import * as NE from './nutrition-engine/index.js';
 import * as EUI from './azm-engine-ui.js';
 import * as NUI from './nutrition-engine-ui.js';
 
-export const N2_BANNER = 'AZM Coach · intern · nicht freigegeben · Schätzung';
+export const N2_BANNER = 'AZM Coach · Schätzung, keine ärztliche Beratung';
 const DAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 /** @type {Record<string, string>} */

@@ -99,3 +99,41 @@ export function estimateEnergy(profile, energyInput, training, o = {}) {
     trainingAsRest: asRest, codes, paramIds, sources: sourcesOf(paramIds),
   };
 }
+
+// ───────────────────────── Bedarfsrechner → Aktivitätswert (ein Modell) ─────────────────────────
+/**
+ * Abbildung der Bedarfsrechner-Antworten auf den Aktivitätswert (PAL) dieses Modells. Deterministisch, damit der
+ * Bedarfsrechner nur noch Eingabemaske ist und es genau EIN Energiemodell gibt (Mifflin-St Jeor × PAL).
+ *
+ *  Alltag ohne Training („Wie aktiv ist dein Alltag?“) → Grundwert, angelehnt an die DGE-Stufen (Energiezufuhr-FAQ):
+ *    sitting „Überwiegend sitzend“ → 1,4 · light „Leicht aktiv“ → 1,6 · active „Aktiv“ → 1,8 · very „Sehr aktiv“ → 2,0
+ *  Training pro Woche (aus dem Trainingsplan, sonst die Antwort im Bedarfsrechner) → Zuschlag. DGE: +0,3 bei
+ *  4–5 Einheiten à 30–60 min; AZM staffelt konservativ (H_DEV):
+ *    0 → +0 · 1–2 → +0,1 · 3–4 → +0,2 · ab 5 → +0,3
+ *  Ergebnis auf 0,1 gerundet und auf palRange begrenzt.
+ *  Modus BASE_PAL_PLUS_TRAINING (nur noch für alte gespeicherte Einstellungen): Grundwert ohne Zuschlag, höchstens basePalMax.
+ */
+export const ACTIVITY_PAL = Object.freeze({ .../** @type {Record<string, number>} */ (param('activityPal')) });
+
+/** Zuschlag für Training pro Woche (Stufen: knowledge.js sportPalSteps). @param {number} sessions */
+export function sportPalAddon(sessions) {
+  const n = Number.isInteger(sessions) && sessions > 0 ? sessions : 0;
+  const steps = /** @type {{upTo: number, add: number}[]} */ (param('sportPalSteps'));
+  const hit = steps.find((x) => n <= x.upTo);
+  return hit ? hit.add : steps[steps.length - 1].add;
+}
+
+/**
+ * @param {string} activity sitting|light|active|very @param {number} sessions Einheiten pro Woche
+ * @returns {{ok: true, pal: number, basePal: number, addon: number, activity: string, sessions: number} | {ok: false, code: string}}
+ */
+export function palFromActivity(activity, sessions) {
+  const base = /** @type {Record<string, number>} */ (ACTIVITY_PAL)[activity];
+  if (!num(base)) return { ok: false, code: N_CODES.INVALID_INPUT };
+  const s = Number.isInteger(sessions) && sessions >= 0 ? sessions : 0;
+  const addon = sportPalAddon(s);
+  const [lo, hi] = param('palRange');
+  const pal = Math.min(hi, Math.max(lo, Math.round((base + addon) * 10) / 10)); // auf eine Nachkommastelle
+  const basePal = Math.min(param('basePalMax'), Math.max(lo, base));
+  return { ok: true, pal, basePal, addon, activity, sessions: s };
+}

@@ -3,6 +3,7 @@
 import { buildTemplate, buildSuppTemplate } from './template.js';
 import { gate, released, currentNotice, retainLocalWarnings, mergeRetainedWarnings, setSafetyContext, legacyWarningsReadable, feedbackKind } from './safety-gate.js';
 import { mentionsAllergy } from './nutrition-rules.js';
+import { sessionLabel } from './engine-today.js';
 
 const LEGACY_KEY = 'jabbynator.v1';
 let KEY = LEGACY_KEY;
@@ -720,7 +721,43 @@ export const weekdayIndex = (d = new Date()) => (new Date(d).getDay() + 6) % 7; 
  *  Ältere Daten (Reihenfolge mit Ruhetagen) werden einmalig umgewandelt. */
 const OLD_TEMPLATE_WEEK = ['Beine & Bauch', null, 'Schultern & Nacken + Bauch', 'Arme, Bauch & Cardio', null, 'Brust & Bizeps', 'Rücken & Trizeps'];
 
+// ---------- Ein Plan (15.12.) ----------
+// Sobald ein übernommener Intelligenter Plan (state.azmEngine.plan) existiert, IST er der Plan: Wochenansicht, Kalender, Serie,
+// Startseite, Training, Coach und Ernährung lesen ihn über week()/planFor()/planDays(). Der eigene Wochenplan (state.days/week)
+// bleibt unverändert gespeichert, gilt aber nur, solange es keinen Intelligenten Plan gibt. Engine-Einheiten erscheinen als
+// Einheiten mit der ID „eng:<Wochentag>“ (items leer, engine = Engine-Einheit).
+const ENG = 'eng:';
+const validWd = (/** @type {any} */ x) => Number.isInteger(x) && x >= 0 && x <= 6;
+/** Übernommener Engine-Plan mit Wochentagen oder null. */
+export function enginePlan(st = state) {
+  const p = st && st.azmEngine && typeof st.azmEngine === 'object' ? st.azmEngine.plan : null;
+  if (!p || p.ok !== true || !Array.isArray(p.sessions)) return null;
+  return p.sessions.some((s) => s && validWd(s.weekday)) ? p : null;
+}
+/** 'engine' | 'custom' | null – welche Quelle der eine Plan gerade hat. */
+export function planSource(st = state) {
+  if (enginePlan(st)) return 'engine';
+  return (st.days || []).some((d) => d && !d.rest && Array.isArray(d.items) && d.items.length) ? 'custom' : null;
+}
+function engineDays() {
+  const p = enginePlan();
+  if (!p) return null;
+  const out = [];
+  for (const s of p.sessions) if (s && validWd(s.weekday) && !out.some((d) => d.weekday === s.weekday)) out.push({ id: ENG + s.weekday, name: sessionLabel(s), rest: false, items: [], weekday: s.weekday, engine: s });
+  return out.sort((a, b) => a.weekday - b.weekday);
+}
+/** Alle Trainingseinheiten des einen Plans (Engine-Einheiten oder eigene Einheiten). */
+export function planDays() { return engineDays() || (state.days || []).filter((d) => !d.rest); }
+/** Wochentage (0 = Montag) mit Training laut dem einen Plan. */
+export function planWeekdays() { return week().map((id, i) => (id ? i : -1)).filter((i) => i >= 0); }
+
 export function week() {
+  const ed = engineDays();
+  if (ed) { const w = [null, null, null, null, null, null, null]; for (const d of ed) w[d.weekday] = d.id; return w; }
+  return customWeek();
+}
+/** Eigener Wochenplan (Plan-Editor), unabhängig vom Intelligenten Plan. */
+export function customWeek() {
   if (Array.isArray(state.week) && state.week.length === 7) {
     // Einmalig: unveränderte alte Vorlage (Start Samstag) auf Start Montag umstellen.
     if (!state.weekMondayStart) {
@@ -762,7 +799,7 @@ export function streak() {
   return count;
 }
 
-export const dayById = (id) => state.days.find((d) => d.id === id) || null;
+export const dayById = (id) => (typeof id === 'string' && id.startsWith(ENG) ? (engineDays() || []).find((d) => d.id === id) || null : state.days.find((d) => d.id === id) || null);
 
 /** Einheit für ein bestimmtes Datum: Wochenplan, außer das Training wurde für diesen Tag verschoben. */
 export function planFor(date = new Date()) {
@@ -864,6 +901,41 @@ export function startSession(dayId) {
     ...(auto ? {} : { mode: 'neutral', blockedKind: g.display.kind, planRefDayId: day ? day.id : null }) };
   save();
   return state.active;
+}
+
+/**
+ * Geführtes Training (15.12., Entscheidung Hussein: eigene letzte Werte dürfen vorausgefüllt werden). Die Einheit startet mit den
+ * Planübungen in Reihenfolge und der geplanten Satzzahl. Gespeichert werden nur leere Sätze; die eigenen Vorwerte zeigt die
+ * Oberfläche an und übernimmt sie erst beim Abhaken (= Bestätigung). Keine Laststeigerung ohne Engine-Bestätigung.
+ * @param {{exId: string, sets?: number, reps?: string, rir?: string|null, restSec?: number|null, load?: number|null, optional?: boolean, ss?: boolean}} p
+ */
+export function guidedEntry(p) {
+  const e = ex(p.exId);
+  const entry = neutralEntry(p.exId, !!p.optional);
+  if (p.ss) entry.ss = true;
+  if (e && e.type !== 'cardio') {
+    const n = Math.max(1, Math.min(10, Number.isInteger(p.sets) ? p.sets : 3));
+    entry.sets = Array.from({ length: n }, () => ({ w: null, r: null, up: false, warm: false, done: false }));
+  }
+  entry.plan = { sets: entry.sets.length, reps: p.reps || null, rir: p.rir || null, restSec: Number.isFinite(p.restSec) ? p.restSec : null, load: Number.isFinite(p.load) ? p.load : null };
+  return entry;
+}
+
+/** Geführte Einheit starten (Plan-Einheit). Bei Stop-/Dringend-/Notfallmeldung nichts (null). */
+export function startGuided(day, entries) {
+  if (state.active) return state.active;
+  const id = uid();
+  const g = gate(state, 'store.startSession', { sessionId: `session-${id}` });
+  if (g.severity >= 3) return null;
+  state.active = { id, dayId: day ? day.id : null, dayName: day ? day.name : 'Training', start: Date.now(), entries: entries || [], supps: {}, mode: 'neutral', guided: true };
+  save();
+  return state.active;
+}
+
+/** Eigene Vorwerte für Satz i (letzte normale Einheit), nur zur Anzeige/Bestätigung. @returns {{w: number|null, r: number|null}|null} */
+export function lastValues(exId, i = 0) {
+  const p = neutralPrefill(exId, i);
+  return p.last && (p.last.w != null || p.last.r != null) ? { w: p.last.w, r: p.last.r } : null;
 }
 
 /** Neutrale Ist-Protokollierung (immer möglich): freie Aufzeichnung ohne Plan, ohne Vorgaben.

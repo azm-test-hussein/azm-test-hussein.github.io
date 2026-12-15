@@ -113,3 +113,19 @@ export function readinessToNutrition(readiness) {
     code: conservative ? N_CODES.READINESS_CONSERVATIVE : 'READINESS_NO_EFFECT',
   });
 }
+
+/**
+ * Wochenzusammenfassung aus den Trainingstagen des EINEN Plans (eigener App-Plan ohne Minutenangaben).
+ * Nur Tagesart (Training/Ruhe); Minuten unbekannt (null) → für den Modus PAL_INCLUDES_TRAINING ausreichend,
+ * der Basis-Modus verlangt weiterhin einen Plan mit Minuten (TRAINING_SUMMARY_REQUIRED).
+ * @param {number[]} weekdays Wochentage 0–6 (0 = Montag)
+ */
+export function trainingSummaryFromWeekdays(weekdays) {
+  const set = new Set((Array.isArray(weekdays) ? weekdays : []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6));
+  if (!set.size) return Object.freeze({ version: BRIDGE_CONTRACT_VERSION, plannedOnly: true, ok: false, code: 'TRAINING_PLAN_NOT_OK', weekdaysKnown: false, days: null, totals: null });
+  const days = [0, 1, 2, 3, 4, 5, 6].map((d) => (set.has(d)
+    ? { weekday: d, kind: 'strength_only', strengthMinutes: null, cardioMinutes: { easy: 0, moderate: 0 } }
+    : { weekday: d, kind: 'rest', strengthMinutes: 0, cardioMinutes: { easy: 0, moderate: 0 } }));
+  return Object.freeze({ version: BRIDGE_CONTRACT_VERSION, plannedOnly: true, ok: true, code: 'OK', source: 'app_plan', weekdaysKnown: true, minutesKnown: false, days,
+    totals: { sessions: set.size, strengthMinutes: null, cardioMinutes: { easy: 0, moderate: 0 }, cardioBlocks: 0 }, trainingGoal: null });
+}

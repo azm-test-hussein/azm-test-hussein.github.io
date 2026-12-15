@@ -491,7 +491,9 @@ export function runWizard() {
   // true, wenn der Wunschtext eine Allergie erwähnt hat: zurück zur Allergiefrage, danach direkt wieder zum Wunschtext.
   let fromWish = false;
   const next = () => (i < steps.length ? steps[i++]() : generate(a, prof, calc));
-  const header = (title, hint) => h('div', { class: 'stack' }, h('div', { class: 'small muted' }, `Schritt ${i} von ${steps.length}`), h('h2', {}, title), hint ? h('p', { class: 'small muted' }, hint) : null);
+  // Zähler nur über die sichtbaren Schritte (die Prüfung „check“ zeigt keine Frage).
+  const shown = () => steps.filter((x) => x !== check);
+  const header = (title, hint) => h('div', { class: 'stack' }, h('div', { class: 'small muted' }, `Schritt ${shown().indexOf(steps[i - 1]) + 1} von ${shown().length}`), h('h2', {}, title), hint ? h('p', { class: 'small muted' }, hint) : null);
   function confirmProfile() {
     const flags = NR.SAFETY_FLAGS.filter((k) => prof.safety[k] === true).map((k) => NR.SAFETY_LABELS[k]);
     const lastBw = state.bodyweight[state.bodyweight.length - 1];
@@ -541,8 +543,12 @@ export function runWizard() {
       const ta = h('textarea', { class: 'text-input', rows: 3, maxlength: 600, placeholder: 'z. B. keine Pilze, Laktoseintoleranz, mag gern Reis und Hähnchen' }, a.extra || '');
       return h('div', { class: 'stack' }, header('Abneigungen, Unverträglichkeiten, Lieblingsessen?', 'Optional. Der Plan wird nicht auf Allergene oder Unverträglichkeiten geprüft.'),
         fromWish ? h('p', { class: 'small muted', 'data-code': 'WISH_DISCARDED' }, 'Dein vorheriger Text wurde nicht übernommen. Allergien werden nur über die Allergiefrage erfasst.') : null, ta,
-        h('p', { class: 'small muted' }, `Ziel pro Tag (geschätzt): ${calc.kcal} kcal · ${calc.protein} g Eiweiß · ${calc.carbs} g KH · ${calc.fat} g Fett`),
-        own ? h('p', { class: 'small warn' }, 'Der KI-Plan nutzt die aus deinen Angaben berechneten Werte, nicht deine eigenen Tagesziele.') : null,
+        // Ein Tagesziel: Mit dem einen Modell zeigt der Assistent dasselbe Tagesziel wie der Essen-Tab (F.todayTarget).
+        // Der Server rechnet den KI-Plan weiterhin selbst aus den geprüften Angaben (generate-plan, Serverregeln).
+        F.engineOn() && F.todayTarget()
+          ? h('p', { class: 'small muted', 'data-code': 'MEAL_DAY_TARGET' }, `Dein Tagesziel heute: ${F.todayTarget().kcal.toLocaleString('de-DE')} kcal. Der Plan wird aus deinen Angaben geschätzt; einzelne Tage können etwas abweichen.`)
+          : h('p', { class: 'small muted' }, `Ziel pro Tag (geschätzt): ${calc.kcal} kcal · ${calc.protein} g Eiweiß · ${calc.carbs} g KH · ${calc.fat} g Fett`),
+        own && !F.engineOn() ? h('p', { class: 'small warn' }, 'Der KI-Plan nutzt die aus deinen Angaben berechneten Werte, nicht deine eigenen Tagesziele.') : null,
         h('button', { class: 'btn primary block big', onclick: () => {
           const text = ta.value.trim();
           // Allergien sind keine gewöhnlichen Wünsche und gehen nicht als Freitext an die KI.

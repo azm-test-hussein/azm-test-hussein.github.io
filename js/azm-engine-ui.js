@@ -441,9 +441,9 @@ function applyWizardCardio(cf) {
  * Beta-Wunsch Hussein (15.12.): Plan erstellen als Fragen nacheinander (Tage, Dauer, Ort, Ausdauer). Danach wie bisher der
  * Übernahme-Dialog; Ausdauer wird nach der Übernahme mit eingetragen. Ändern später im Profil.
  */
-function openPlanWizard() {
+export function openPlanWizard() {
   const form = request();
-  const v = { days: [...form.days], minutes: form.minutes, location: form.location };
+  const v = { days: [...form.days], minutes: form.minutes, location: form.location, experience: form.experience };
   const cf = { preference: 'included', mainMinutes: 20, intent: 'moderate', budget: 90, progressionOptIn: false };
   let i = 0;
   openSheet('Plan erstellen', (/** @type {() => void} */ close) => {
@@ -452,15 +452,17 @@ function openPlanWizard() {
       { k: 'days', q: 'An welchen Tagen willst du trainieren?' },
       { k: 'minutes', q: 'Wie viele Minuten pro Einheit?', opts: MINUTES.map((m) => [m, `${m} Min`]) },
       { k: 'location', q: 'Wo trainierst du?', opts: LOCATIONS },
+      { k: 'experience', q: 'Wie lange trainierst du schon regelmäßig?', opts: [['beginner', 'Weniger als 1 Jahr'], ['intermediate', '1 bis 3 Jahre'], ['experienced', 'Mehr als 3 Jahre']] },
       { k: 'preference', q: 'Möchtest du Ausdauer (Cardio) im Plan?', opts: [['included', 'Ja, an Trainingstagen'], ['none', 'Nein, kein Cardio']] },
       ...(cf.preference === 'none' ? [] : [
         { k: 'mainMinutes', q: 'Wie lange Ausdauer (Hauptteil)?', opts: [10, 15, 20, 30].map((m) => [m, `${m} Min`]) },
         { k: 'intent', q: 'Wie intensiv?', opts: [['easy', 'locker'], ['moderate', 'moderat']] },
-        { k: 'budget', q: 'Wie viel Zeit hast du pro Trainingstag insgesamt (Kraft + Ausdauer)?', opts: [60, 75, 90, 120].map((m) => [m, `${m} Min`]) },
         { k: 'progressionOptIn', q: 'Ausdauer verlängern, wenn es gut läuft?', opts: [[true, 'Ja, mit Vorschlag'], [false, 'Nein, Dauer bleibt']] }])];
     const finish = () => {
       close();
-      setEngineState({ ...eng(), request: { ...request(), days: v.days, minutes: v.minutes, location: v.location } });
+      // Nur EINE Zeitfrage (PR-21): Gesamtzeit = Kraft + Ausdauer, auf die nächste Stufe aufgerundet.
+      cf.budget = [60, 75, 90, 120, 150].find((m) => m >= v.minutes + (cf.preference === 'none' ? 0 : cf.mainMinutes + 10)) || 150;
+      setEngineState({ ...eng(), request: { ...request(), days: v.days, minutes: v.minutes, location: v.location, experience: v.experience } });
       U.cardio = { ...cf };
       const pv = /** @type {any} */ (previewPlan(engineReq(request(), previewSafety())));
       if (!pv || pv.ok !== true) {
@@ -1439,7 +1441,9 @@ export function sessionEntries(sess) {
         exo = S.addExercise(e.name || cat, proto && proto.unit === 'none' ? 'reps' : 'weight');
         if (EXDB.byId(cat) && !exo.exerciseId) exo.exerciseId = cat;
       }
-      if (!out.some((x) => x.exId === exo.id)) out.push(S.neutralEntry(exo.id));
+      // Geführtes Training (15.12.): Satzzahl, Wiederholungen, Reserve und Pause aus dem Plan; Last nur, wenn bestätigt.
+      const load = e.load && e.load.mode === 'absolute' && e.load.source === 'accepted_progression' && typeof e.load.value === 'number' ? e.load.value : null;
+      if (!out.some((x) => x.exId === exo.id)) out.push(S.guidedEntry({ exId: exo.id, sets: e.sets, reps: Array.isArray(e.repRange) ? range(e.repRange) : null, rir: Array.isArray(e.rirRange) ? range(e.rirRange) : null, restSec: e.restSec, load }));
     }
     return out;
   } catch (err) { console.error(err); return []; }
@@ -1463,9 +1467,14 @@ export function trainingHint(exo) {
     if (accepted(hit.e, dec)) {
       return h('div', { class: 'up-hint', 'data-code': 'AZM_TRAIN_PROG_ACCEPTED' }, `↑ Heute dran: ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit} (Steigerung übernommen)`);
     }
-    if (dec.decision !== 'PROPOSE_LOAD_INCREASE' || !dec.proposal) return null;
+    if (dec.decision !== 'PROPOSE_LOAD_INCREASE' || !dec.proposal) {
+      // Coach an der Übung (15.12.): auch ohne Steigerung kurz begründen, warum die Last bleibt (Engine-Text, keine Vorgabe).
+      const why = Array.isArray(dec.explanation) && dec.explanation[0] ? String(dec.explanation[0]) : null;
+      return why ? h('div', { class: 'small muted', 'data-code': 'AZM_TRAIN_WHY', 'data-decision': dec.decision }, `💡 ${why}`) : null;
+    }
     return h('div', { class: 'up-hint stack', 'data-code': 'AZM_TRAIN_PROG', 'data-azm-prog': id },
       h('div', {}, h('strong', {}, `↑ Steigerung möglich: ${kg(dec.proposal.currentLoad)} → ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit}`)),
+      dec.explanation && dec.explanation[0] ? h('div', { class: 'small' }, String(dec.explanation[0])) : null,
       h('button', { class: 'btn small', 'data-action': 'azm-train-prog-open', disabled: U.busy, onclick: () => openProg(hit.e, hit.proto, dec) }, 'Vorschlag ansehen'));
   } catch (e) { console.error(e); return null; }
 }

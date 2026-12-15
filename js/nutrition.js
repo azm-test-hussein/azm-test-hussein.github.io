@@ -2,31 +2,47 @@ import * as BC from './barcode.js';
 import * as NR from './nutrition-rules.js';
 import * as HC from './health-consistency.js';
 import * as SG from './safety-gate.js';
-// Ernährung: Bedarfsrechner, Essen per Foto/Text erfassen, Tagesübersicht.
+// Ernährung: Bedarfsrechner (Eingabemaske des einen Ernährungsmodells), Essen per Foto/Text erfassen, Tagesübersicht.
 import * as S from './store.js';
 import { state, save, dayKey } from './store.js';
 import * as C from './cloud.js';
 import * as M from './mealplan.js';
 import { h, fmtDate, openSheet, closeSheet, askNumber, askText, toast, confirmSheet } from './ui.js';
 import { NUTRITION_ENGINE_UI } from './n1-dev-config.js';
+import { FOOD_RECORDS } from './nutrition-engine/foods.data.js';
 
 let rerender = () => {};
-export const setRerender = (fn) => (rerender = fn);
+export const setRerender = (fn) => { rerender = fn; if (NUI) NUI.init({ rerender: () => rerender() }); };
 
-// N1: Ernährungsengine im Essen-Tab (nur mit Schalter); Modul erst dann per import() geladen.
+/**
+ * Ein Ernährungsmodell: Mit NUTRITION_ENGINE_UI (App-Stand) rechnet ausschließlich die Ernährungsengine
+ * (js/nutrition-engine-ui.js model()); der Bedarfsrechner ist nur Eingabemaske. Ohne Schalter (älterer Entwicklungsstand,
+ * nur Tests) bleibt der bisherige Bedarfsrechner aus js/nutrition-rules.js.
+ */
+export const engineOn = () => NUTRITION_ENGINE_UI === true;
+// Das Modell-Modul (zieht die Trainingsengine nach) wird nur mit Schalter geladen – sofort beim Start, damit Essen-Tab,
+// Startseite (mealHint) und Bedarfsrechner es haben. Ohne Schalter wird es nie angefordert.
 /** @type {any} */
-let engineUi = null;
-let engineUiLoading = false;
-/** @param {'food'|'mealplan'} where */
-function engineSection(where) {
-  if (!NUTRITION_ENGINE_UI) return null;
-  if (engineUi) return engineUi.section(where);
-  if (!engineUiLoading) {
-    engineUiLoading = true;
-    import('./nutrition-engine-ui.js').then((m) => { engineUi = m; m.init({ rerender: () => rerender() }); rerender(); })
-      .catch(() => { engineUiLoading = false; toast('Ernährungsengine konnte nicht geladen werden.'); });
+let NUI = null;
+/** @type {Promise<any>|null} */
+let nuiLoading = null;
+/** @returns {Promise<any>} */
+export function loadModel() {
+  if (NUI) return Promise.resolve(NUI);
+  if (!engineOn()) return Promise.resolve(null);
+  if (!nuiLoading) {
+    nuiLoading = import('./nutrition-engine-ui.js').then((m) => { NUI = m; m.init({ rerender: () => rerender() }); rerender(); return m; })
+      .catch((e) => { nuiLoading = null; console.error(e); return null; });
   }
-  return null;
+  return nuiLoading;
+}
+if (engineOn()) loadModel();
+
+/** Details zum Tagesziel im Essen-Tab (nur mit Schalter). @param {'food'|'mealplan'} where */
+function engineSection(where) {
+  if (!engineOn()) return null;
+  if (!NUI) { loadModel(); return null; }
+  return NUI.section(where);
 }
 
 export const MEALS = { breakfast: 'Frühstück', lunch: 'Mittag', dinner: 'Abend', snack: 'Snack' };
@@ -35,7 +51,26 @@ export const MACROS = [['kcal', 'Kalorien', 'kcal'], ['protein', 'Eiweiß', 'g']
 export function N() {
   if (!state.nutrition) state.nutrition = { profile: null, targets: null, log: [], favorites: [] };
   migrateTargets(state.nutrition);
+  syncTargetsDay(state.nutrition);
   return state.nutrition;
+}
+
+/**
+ * Berechnete Tagesziele (source 'engine') enthalten beide Tageswerte (Trainings-/Ruhetag) und die Tagesart je Wochentag.
+ * Beim Tageswechsel wird ohne Neuberechnung auf den Wert für heute umgestellt, damit state.nutrition.targets immer genau
+ * das Tagesziel zeigt, das der Essen-Tab für heute anzeigt (keine neue Berechnung, keine stille Änderung des Modells).
+ */
+export function syncTargetsDay(n) {
+  const t = n && n.targets;
+  if (!t || typeof t !== 'object' || t.source !== 'engine') return n;
+  const o = t.origin;
+  if (!o || !Array.isArray(o.dayTypes) || o.dayTypes.length !== 7 || !o.byDayType) return n;
+  const k = dayKey();
+  if (t.day === k) return n;
+  const v = o.byDayType[o.dayTypes[S.weekdayIndex()]];
+  if (!v || !Number.isFinite(v.kcal)) return n;
+  n.targets = { ...t, kcal: v.kcal, protein: v.protein, carbs: v.carbs, fat: v.fat, day: k };
+  return n;
 }
 
 /**
@@ -68,6 +103,138 @@ export function totals(items, factor = 1) {
 
 const dayEntries = (k = dayKey()) => N().log.filter((e) => e.date === k && !e.deleted).sort((a, b) => a.ts - b.ts);
 
+// ---------------- Tagesziel heute und Coach beim Essen ----------------
+const GOAL_NAMES = { gain: 'Muskeln aufbauen', keep: 'Gewicht halten', lose: 'Abnehmen' };
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/** Heute (bzw. Tag k) erfasst: Tagebuch + abgehakte Supplemente. @param {string} [k] */
+export function intakeOf(k = dayKey()) {
+  const sum = dayEntries(k).reduce((acc, e) => { const t = totals(e.items, e.factor); for (const x in acc) acc[x] += t[x]; return acc; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  for (const { m } of suppEntries(k)) for (const x in sum) sum[x] += Number(m[x]) || 0;
+  return sum;
+}
+
+function planTrainingToday() { try { return !!S.planSource() && S.planWeekdays().includes(S.weekdayIndex()); } catch { return false; } }
+
+/**
+ * Das EINE Tagesziel für heute – dieselben Zahlen wie state.nutrition.targets und die Anzeige im Essen-Tab.
+ * kind: 'training' | 'rest' (berechnet, nach Tagesart laut dem einen Plan) oder 'manual' (eigene Werte).
+ * Rein lesend (außer der Tagesumstellung in N()); null = kein Tagesziel.
+ * @returns {{kcal: number, protein: number|null, carbs: number|null, fat: number|null, kind: 'training'|'rest'|'manual', reason: string} | null}
+ */
+export function todayTarget() {
+  const t = N().targets;
+  if (!t || typeof t !== 'object' || !isNum(t.kcal)) return null;
+  const v = (k) => (isNum(t[k]) ? t[k] : null);
+  const base = { kcal: t.kcal, protein: v('protein'), carbs: v('carbs'), fat: v('fat') };
+  if (t.source === 'manual') return { ...base, kind: 'manual', reason: 'Deine eigenen Werte (z. B. von deinem Ärzte- oder Ernährungsteam).' };
+  const o = t.origin && typeof t.origin === 'object' ? t.origin : null;
+  if (t.source === 'engine' && o && o.kind === 'nutrition_engine') {
+    const types = Array.isArray(o.dayTypes) && o.dayTypes.length === 7 ? o.dayTypes : null;
+    const kind = types && types[S.weekdayIndex()] === 'training' ? 'training' : 'rest';
+    const bt = o.byDayType || {};
+    const shift = bt.training && bt.rest && bt.training.kcal !== bt.rest.kcal;
+    const day = !types || !types.includes('training') ? 'Jeden Tag dasselbe Ziel'
+      : kind === 'training' ? (shift ? 'Trainingstag laut deinem Plan, mit etwas mehr Kohlenhydraten' : 'Trainingstag laut deinem Plan')
+      : (shift ? 'Ruhetag laut deinem Plan, mit etwas weniger Kohlenhydraten' : 'Ruhetag laut deinem Plan');
+    const goal = GOAL_NAMES[o.goal];
+    return { ...base, kind, reason: `${day}${goal ? ` · Ziel „${goal}“` : ''} · geschätzt aus Größe, Gewicht, Alter und Aktivität.` };
+  }
+  return { ...base, kind: planTrainingToday() ? 'training' : 'rest', reason: 'Aus dem Bedarfsrechner (ältere Berechnung, gleich an allen Tagen), geschätzt.' };
+}
+
+// Eiweißreiche Beispiele aus den geprüften Lebensmitteldaten (js/nutrition-engine/foods.data.js), je Ernährungsform.
+// Reihenfolge = Vorrang; Milchprodukte entfallen bei Hinweis auf Laktose/Milch im Wunschtext.
+const HINT_FOODS = [
+  { id: 'fd.de_magerquark', label: 'Magerquark', diets: ['all', 'nopork', 'veg', 'pesc'], milk: true },
+  { id: 'fd.de_skyr', label: 'Skyr', diets: ['all', 'nopork', 'veg', 'pesc'], milk: true },
+  { id: 'fd.de_haehnchenbrustfilet', label: 'Hähnchenbrust', diets: ['all', 'nopork'] },
+  { id: 'fd.tuna_light_canned_water', label: 'Thunfisch (Dose, abgetropft)', diets: ['pesc'] },
+  { id: 'fd.de_tofu', label: 'Tofu', diets: ['vegan', 'veg'] },
+  { id: 'fd.de_linsen_gekocht', label: 'gekochte Linsen', diets: ['vegan', 'veg'] },
+];
+const foodById = (id) => FOOD_RECORDS.find((f) => f.id === id) || null;
+/** Lebensmittelbeispiel nur, wenn Allergien geklärt sind (Safety-Profil frei oder Antwort „keine Allergie“). */
+function hintFood(proteinG) {
+  const mpa = state.mealPlanAnswers && typeof state.mealPlanAnswers === 'object' ? state.mealPlanAnswers : {};
+  if (NR.mentionsAllergy(mpa.extra)) return null;
+  let allergyClear = mpa.foodAllergy === false;
+  try { allergyClear = allergyClear || SG.nutritionAccess(state, 'meal_plan').category === 'none'; } catch { /* nicht geklärt */ }
+  if (!allergyClear || mpa.foodAllergy === true) return null;
+  const diet = typeof mpa.diet === 'string' ? mpa.diet : 'all';
+  const noMilk = /laktos|lactos|milch/i.test(String(mpa.extra || ''));
+  for (const c of HINT_FOODS) {
+    if (!c.diets.includes(diet) || (noMilk && c.milk)) continue;
+    const f = foodById(c.id);
+    if (!f || !f.per100g || !(f.per100g.protein > 0) || (f.provenance && f.provenance.status !== 'released')) continue;
+    const per = f.per100g.protein / 100;
+    const step = (f.portion && f.portion.stepG) || 10;
+    const want = Math.min(proteinG, 30);
+    let g = Math.round(want / per / step) * step;
+    if (f.portion) g = Math.max(f.portion.minG || g, Math.min(f.portion.maxG || g, g));
+    return { label: c.label, grams: g, protein: Math.round(g * per) };
+  }
+  return null;
+}
+
+/**
+ * Deterministischer Hinweis zum Rest des Tages (Eiweiß, sonst Kalorien) mit Lebensmittelbeispiel. Keine Hinweise bei
+ * Safety-Sperre oder gesundheitlichen Besonderheiten (Schwangerschaft, Stillzeit, Essstörung, ärztliche Vorgaben,
+ * Schlauchmagen) – dort zählt die fachliche Begleitung, keine Kalorien-Tipps. @returns {{text: string, reason: string} | null}
+ */
+export function intakeHint() {
+  try {
+    const tt = todayTarget();
+    if (!tt) return null;
+    if (SG.nutritionAccess(state, 'targets').blocked) return null;
+    const pr = N().profile;
+    if (pr && pr.safety && NR.SAFETY_FLAGS.some((k) => pr.safety[k] === true)) return null;
+    const sum = intakeOf();
+    const fmt = (v) => Math.round(v).toLocaleString('de-DE');
+    if (isNum(tt.protein)) {
+      const rest = Math.round(tt.protein - sum.protein);
+      if (rest >= 15) {
+        const f = hintFood(rest);
+        return { text: `Noch ${rest} g Eiweiß bis zu deinem Ziel${f ? ` – z. B. ${f.grams} g ${f.label} (${f.protein} g)` : ''}.`,
+          reason: `Dein Tagesziel heute: ${fmt(tt.protein)} g Eiweiß, bisher ${fmt(sum.protein)} g eingetragen.` };
+      }
+    }
+    const restK = Math.round(tt.kcal - sum.kcal);
+    if (restK >= 200) return { text: `Noch ${fmt(restK)} kcal bis zu deinem Tagesziel.`, reason: `Dein Tagesziel heute: ${fmt(tt.kcal)} kcal, bisher ${fmt(sum.kcal)} kcal eingetragen.` };
+    return null;
+  } catch { return null; }
+}
+
+/** Der eine Vorschlag für den Essen-Tab (Reihenfolge: js/nutrition-engine-ui.js suggestion). */
+function coachSuggestion() {
+  try {
+    if (engineOn()) { if (!NUI) { loadModel(); return null; } return NUI.suggestion(); }
+    const m = intakeHint();
+    return m ? { kind: 'meal', title: 'Für heute', text: m.text, reason: m.reason } : null;
+  } catch (e) { console.error(e); return null; }
+}
+
+/**
+ * Eine Coach-Zeile für die Startseite: derselbe Vorschlag wie oben im Essen-Tab (höchstens einer).
+ * @returns {{text: string, reason: string, kind: string} | null}
+ */
+export function mealHint() {
+  const s = coachSuggestion();
+  if (!s) return null;
+  return { text: s.kind === 'trend' || s.kind === 'weight' ? `${s.title}: ${s.text}` : s.text, reason: s.reason, kind: s.kind };
+}
+
+/** @param {any} sug */
+function coachCard(sug) {
+  return h('div', { class: 'card stack coach-hint', 'data-code': 'NUTRI_COACH', 'data-kind': sug.kind },
+    h('strong', {}, sug.title),
+    h('p', { class: 'small' }, sug.text),
+    sug.reason ? h('p', { class: 'small muted', 'data-coach-reason': '1' }, `Warum? ${sug.reason}`) : null,
+    sug.action || sug.dismiss ? h('div', { class: 'row coach-actions' },
+      sug.action ? h('button', { class: 'btn primary grow', 'data-action': sug.action.code, onclick: () => sug.action.run() }, sug.action.label) : null,
+      sug.dismiss ? h('button', { class: 'btn grow', 'data-action': 'nutri-coach-ok', onclick: () => sug.dismiss() }, 'OK') : null) : null);
+}
+
 // ---------------- Bedarfsrechner ----------------
 // Berechnung und Prüfung: js/nutrition-rules.js (gleiche Regeln wie auf dem Server).
 const ACTIVITY = [
@@ -81,6 +248,13 @@ const GOALS = [
   ['keep', 'Gewicht halten', 'Der geschätzte Bedarf'],
   ['lose', 'Abnehmen', '15 % unter dem geschätzten Bedarf, höchstens 500 kcal'],
 ];
+// Mit dem einen Modell: Muskelaufbau +10 % (höchstens 300 kcal), Abnehmen −15 % (höchstens 500 kcal) – js/nutrition-engine/targets.js goalDelta.
+const GOALS_MODEL = [
+  ['gain', 'Muskeln aufbauen', '10 % über dem geschätzten Bedarf, höchstens 300 kcal'],
+  ['keep', 'Gewicht halten', 'Der geschätzte Bedarf'],
+  ['lose', 'Abnehmen', '15 % unter dem geschätzten Bedarf, höchstens 500 kcal'],
+];
+const goalOptions = () => (engineOn() ? GOALS_MODEL : GOALS);
 export const PROFILE_KEYS = ['sex', 'age', 'height', 'weight', 'activity', 'sessions', 'goal', 'bariatricPhase'];
 const BARIATRIC_PHASES = [['0-1', 'Weniger als 1 Monat'], ['1-3', '1 bis 3 Monate'], ['3-6', '3 bis 6 Monate'], ['6-12', '6 bis 12 Monate'], ['12+', 'Mehr als 12 Monate']];
 export const profileOf = (p) => Object.fromEntries(PROFILE_KEYS.map((k) => [k, p && p[k] !== undefined ? p[k] : null]));
@@ -93,6 +267,8 @@ const TITLES = {
   MACROS_INCONSISTENT: 'Kein stimmiges Ziel möglich',
   INVALID_INPUT: 'Bitte Angaben prüfen',
   MISSING_SAFETY_INFO: 'Angaben fehlen',
+  SAFETY_BLOCKED: 'Kein automatisches Ziel',
+  MINOR: 'Kein automatisches Ziel',
 };
 
 /**
@@ -144,14 +320,78 @@ function targetsBlocked() {
   return true;
 }
 
-export function runQuestionnaire() {
+/** Neueste Wiegung (nach Datum), sonst null. */
+export function latestBodyweight() {
+  const bw = Array.isArray(state.bodyweight) ? state.bodyweight.filter((b) => b && Number.isFinite(b.kg) && typeof b.date === 'string') : [];
+  return bw.length ? bw.slice().sort((a, b) => a.date.localeCompare(b.date))[bw.length - 1] : null;
+}
+
+/** Trainingstage pro Woche laut dem EINEN Plan (Engine-Plan ersetzt den eigenen Plan), sonst null. */
+function planSessionCount() {
+  try { if (!S.planSource()) return null; const n = S.planWeekdays().length; return n > 0 ? { count: n, source: S.planSource() } : null; } catch { return null; }
+}
+
+/**
+ * Jede Frage nur einmal (PR-05/PR-27): bereits bekannte Angaben vorbelegen und überspringen. Nur Körper-/Alltagsdaten,
+ * NIE Sicherheitsangaben (die Sicherheitsfrage wird immer gestellt). Quelle je Angabe:
+ *  sex: Bedarfsrechner, sonst Kontoprofil (state.profile.gender male/female) · age, height, activity, goal: Bedarfsrechner
+ *  (Ziel auch aus dem gemeinsamen Ziel, engineSettings.goal) · weight: neueste Wiegung, sonst Bedarfsrechner ·
+ *  sessions: Trainingstage des Plans (S.planWeekdays), sonst frühere Antwort.
+ * Nur gültige Werte (NUTRITION_LIMITS) gelten als bekannt. @returns {{values: any, sources: Record<string, string>}}
+ */
+export function knownAnswers() {
+  const n = N();
+  const p = n.profile || {};
+  const L = NR.NUTRITION_LIMITS;
+  const okNum = (k, v, int) => Number.isFinite(v) && (!int || Number.isInteger(v)) && v >= L[k].min && v <= L[k].max;
+  const values = {}; const sources = {};
+  const set = (k, v, src) => { values[k] = v; sources[k] = src; };
+  const g = state.profile && state.profile.gender;
+  if (p.sex === 'm' || p.sex === 'f') set('sex', p.sex, 'calc');
+  else if (g === 'male' || g === 'female') set('sex', g === 'male' ? 'm' : 'f', 'account');
+  if (okNum('age', p.age, true)) set('age', p.age, 'calc');
+  if (okNum('height', p.height, false)) set('height', p.height, 'calc');
+  const bw = latestBodyweight();
+  if (bw && okNum('weight', bw.kg, false)) set('weight', bw.kg, 'bodyweight');
+  else if (okNum('weight', p.weight, false)) set('weight', p.weight, 'calc');
+  if (ACTIVITY.some((a) => a[0] === p.activity)) set('activity', p.activity, 'calc');
+  const plan = planSessionCount();
+  if (plan && okNum('sessions', plan.count, true)) set('sessions', plan.count, 'plan');
+  else if (okNum('sessions', p.sessions, true)) set('sessions', p.sessions, 'calc');
+  const es = n.engineSettings && typeof n.engineSettings === 'object' ? n.engineSettings : {};
+  if (NR.NUTRITION_GOALS.includes(p.goal)) set('goal', p.goal, 'calc');
+  else if (NR.NUTRITION_GOALS.includes(es.goal)) set('goal', es.goal, 'goal');
+  return { values, sources };
+}
+const SOURCE_TEXT = { account: 'aus deinem Profil', bodyweight: 'letzte Wiegung', plan: 'aus deinem Trainingsplan', calc: 'frühere Angabe', goal: 'dein gemeinsames Ziel' };
+/** Kurzbeschreibung der übernommenen Angaben. @param {any} known */
+function knownSummary(known) {
+  const v = known.values; const src = known.sources;
+  const parts = [];
+  if (v.sex) parts.push(`${v.sex === 'm' ? 'männlich' : 'weiblich'} (${SOURCE_TEXT[src.sex]})`);
+  if (v.age) parts.push(`${v.age} Jahre`);
+  if (v.height) parts.push(`${String(v.height).replace('.', ',')} cm`);
+  if (v.weight) parts.push(`${String(v.weight).replace('.', ',')} kg${src.weight === 'bodyweight' ? ' (letzte Wiegung)' : ''}`);
+  if (v.activity) parts.push(`Alltag: ${ACTIVITY.find((a) => a[0] === v.activity)[1].toLowerCase()}`);
+  if (Number.isInteger(v.sessions)) parts.push(`${v.sessions} Trainingstag${v.sessions === 1 ? '' : 'e'} pro Woche${src.sessions === 'plan' ? ' (aus deinem Trainingsplan)' : ''}`);
+  if (v.goal) parts.push(`Ziel: ${GOALS.find((x) => x[0] === v.goal)[1]}`);
+  return parts.join(' · ');
+}
+
+/**
+ * Bedarfsrechner. Mit dem einen Modell (engineOn) nur noch Eingabemaske: Antworten → Engine (Aktivität → Faktor:
+ * NE.palFromActivity). Bekannte Angaben werden übernommen und nicht erneut gefragt (o.all = alles fragen, vorbelegt).
+ * Sicherheitsfragen, Frühabbruch (Sonderfälle, Minderjährige, Schlauchmagen) und Prüfungen bleiben unverändert.
+ * @param {{all?: boolean}} [o]
+ */
+export function runQuestionnaire(o = {}) {
   if (targetsBlocked()) return;
   const n = N();
-  const lastBw = state.bodyweight[state.bodyweight.length - 1];
+  const askAll = o && o.all === true;
   const stored = n.profile || {};
-  // Keine erfundenen Startwerte: nur eigene frühere Angaben und das zuletzt eingetragene Körpergewicht.
-  const p = profileOf(stored);
-  if (lastBw && Number.isFinite(lastBw.kg)) p.weight = lastBw.kg;
+  const known = knownAnswers();
+  // Keine erfundenen Startwerte: nur eigene frühere Angaben, das Kontoprofil, die neueste Wiegung und der Trainingsplan.
+  const p = { ...profileOf(stored), ...known.values };
   const prev = stored.safety ? safetyOf(stored.safety) : null;
   const reviewed = { ...((stored.safety && stored.safety.reviewed) || {}) };
   const hc = healthCheck();
@@ -160,24 +400,35 @@ export function runQuestionnaire() {
   // Hinweise aus anderen Fragebögen nur in Richtung Vorsicht vorauswählen; bestätigt werden muss trotzdem.
   const fromTraining = !prev && tr.phase === 'pregnant';
   let safety = null;
+  const ask = (k) => askAll || !(k in known.values);
   const steps = [
-    safetyStep,
-    // Schlauchmagen-Modus (Beta 15.12.): Phase nach der OP bestimmt die Ziele.
-    () => (safety && safety.bariatric ? choice('Wie lange ist deine OP her?', 'Die Ziele richten sich nach der Phase nach der Operation.', BARIATRIC_PHASES, 'bariatricPhase') : next()),
-    () => choice('Geschlecht für die Formel', 'Die Formel für den Grundumsatz unterscheidet Männer und Frauen.', [['m', 'Männlich'], ['f', 'Weiblich']], 'sex'),
-    () => number('Alter', 'Jahre', 'age', false),
-    () => number('Größe', 'cm', 'height', false),
-    () => number('Gewicht', 'kg', 'weight', true),
-    () => choice('Wie aktiv ist dein Alltag (ohne Training)?', '', ACTIVITY, 'activity'),
-    () => number('Wie oft trainierst du pro Woche?', 'Einheiten', 'sessions', false),
-    () => choice('Was ist dein Ziel?', '', GOALS, 'goal'),
+    { key: 'safety', need: () => true, run: safetyStep },
+    // Schlauchmagen-Modus (Beta 15.12.): Phase nach der OP bestimmt die Ziele. Wird immer gefragt, wenn zutreffend.
+    { key: 'bariatricPhase', need: () => !!(safety && safety.bariatric), run: () => choice('Wie lange ist deine OP her?', 'Die Ziele richten sich nach der Phase nach der Operation.', BARIATRIC_PHASES, 'bariatricPhase') },
+    { key: 'sex', need: () => ask('sex'), run: () => choice('Geschlecht für die Formel', 'Die Formel für den Grundumsatz unterscheidet Männer und Frauen.', [['m', 'Männlich'], ['f', 'Weiblich']], 'sex') },
+    { key: 'age', need: () => ask('age'), run: () => number('Alter', 'Jahre', 'age', false) },
+    { key: 'height', need: () => ask('height'), run: () => number('Größe', 'cm', 'height', false) },
+    { key: 'weight', need: () => ask('weight'), run: () => number('Gewicht', 'kg', 'weight', true) },
+    { key: 'activity', need: () => ask('activity'), run: () => choice('Wie aktiv ist dein Alltag (ohne Training)?', '', ACTIVITY, 'activity') },
+    { key: 'sessions', need: () => ask('sessions'), run: () => number('Wie oft trainierst du pro Woche?', 'Einheiten', 'sessions', false) },
+    { key: 'goal', need: () => ask('goal'), run: () => choice('Was ist dein Ziel?', '', goalOptions(), 'goal') },
   ];
-  let i = 0;
+  let i = 0; // nächster Schritt
+  let cur = -1; // gerade angezeigter Schritt
   // Früher Abbruch bei Besonderheiten oder Minderjährigkeit: dann werden keine weiteren Körperdaten abgefragt.
   const stopEarly = () => safety && (NR.SAFETY_FLAGS.some((k) => safety[k] && k !== 'bariatric') || (safety.bariatric && p.bariatricPhase === '0-1') || (Number.isInteger(p.age) && p.age >= NR.NUTRITION_LIMITS.age.min && p.age < NR.NUTRITION_RULES.adultAge));
-  const next = () => (i < steps.length && !stopEarly() ? steps[i++]() : result());
-  const header = (title, hint) => h('div', { class: 'stack' },
-    h('div', { class: 'small muted' }, `Frage ${i} von ${steps.length}`), h('h2', {}, title), hint ? h('p', { class: 'small muted' }, hint) : null);
+  const next = () => {
+    while (i < steps.length && !steps[i].need()) i++;
+    if (i < steps.length && !stopEarly()) { cur = i; return steps[i++].run(); }
+    return result();
+  };
+  // Zähler = tatsächlich gestellte Fragen (übersprungene bekannte Angaben zählen nicht mit).
+  const header = (title, hint) => {
+    const active = steps.filter((x) => x.need());
+    const pos = steps.slice(0, cur + 1).filter((x) => x.need()).length;
+    return h('div', { class: 'stack' },
+      h('div', { class: 'small muted', 'data-q-pos': String(pos), 'data-q-total': String(active.length) }, `Frage ${pos} von ${active.length}`), h('h2', {}, title), hint ? h('p', { class: 'small muted' }, hint) : null);
+  };
   function safetyStep() {
     const sel = new Set(NR.SAFETY_FLAGS.filter((k) => (prev ? prev[k] === true : fromTraining && k === 'pregnant') || (k === 'bariatric' && barHint)));
     const hints = [
@@ -185,6 +436,7 @@ export function runQuestionnaire() {
       tr.phase === 'pregnant' ? 'Im Trainingsfragebogen hast du eine Schwangerschaft angegeben.' : null,
       tr.phase === 'postpartum' ? 'Im Trainingsfragebogen hast du eine Geburt in den letzten 12 Monaten angegeben. Falls du stillst, wähle bitte „Stillzeit“.' : null,
     ].filter(Boolean);
+    const knownText = askAll ? '' : knownSummary(known);
     let noneTapped = false;
     openSheet('Bedarfsrechner', (close) => {
       const wrap = h('div', { class: 'stack' });
@@ -194,6 +446,7 @@ export function runQuestionnaire() {
         h('button', { class: `btn block left choice ${noneTapped ? 'sel' : ''}`, onclick: () => { sel.clear(); noneTapped = true; draw(); } }, 'Nichts davon'));
       draw();
       return h('div', { class: 'stack' }, header('Trifft etwas davon auf dich zu?', 'Nur damit AZM weiß, ob automatische Ziele passen. Details oder Diagnosen brauchen wir nicht.'),
+        knownText ? h('p', { class: 'small muted', 'data-known': Object.keys(known.values).join(' ') }, `Schon bekannt: ${knownText}. Das fragen wir nicht noch einmal.`) : null,
         hints.map((x) => h('p', { class: 'small warn safety-hint' }, x)), wrap,
         h('button', { class: 'btn primary block', onclick: () => {
           if (!sel.size && !noneTapped) return toast('Bitte wähle „Nichts davon“ oder was zutrifft.');
@@ -203,26 +456,26 @@ export function runQuestionnaire() {
     });
   }
   // Gezielte Rückfragen, wenn die Antwort früheren oder anderen Angaben widerspricht. Nichts wird still übernommen.
-  function ask(title, text, options) {
+  function confirmAsk(title, text, options) {
     openSheet('Bitte kurz bestätigen', (close) => h('div', { class: 'stack reconfirm', 'data-topic': title }, h('h2', {}, title), h('p', { class: 'small' }, text),
       options.map(([label, sub, fn]) => h('button', { class: 'btn block left choice', onclick: () => { close(); fn(); } },
         h('span', { class: 'grow' }, h('div', {}, label), sub ? h('div', { class: 'small muted' }, sub) : null)))));
   }
   function reconcileSafety() {
     if (barHint && !safety.bariatric && reviewed.bariatric == null) {
-      return ask('Schlauchmagen-OP', 'Früher hast du beim Ernährungsplan eine Schlauchmagen-OP angegeben. Jetzt hast du sie nicht ausgewählt. Was stimmt?', [
+      return confirmAsk('Schlauchmagen-OP', 'Früher hast du beim Ernährungsplan eine Schlauchmagen-OP angegeben. Jetzt hast du sie nicht ausgewählt. Was stimmt?', [
         ['Ich hatte eine solche OP', null, () => { safety.bariatric = true; reconcileSafety(); }],
         ['Ich hatte keine Schlauchmagen- oder andere Adipositas-OP', 'Die frühere Angabe bleibt gespeichert, wird aber als geprüft markiert.', () => { reviewed.bariatric = Date.now(); reconcileSafety(); }],
       ]);
     }
     if (tr.phase === 'pregnant' && !safety.pregnant) {
-      return ask('Schwangerschaft', 'Im Trainingsfragebogen hast du eine Schwangerschaft angegeben, hier nicht. Was stimmt aktuell?', [
+      return confirmAsk('Schwangerschaft', 'Im Trainingsfragebogen hast du eine Schwangerschaft angegeben, hier nicht. Was stimmt aktuell?', [
         ['Ich bin schwanger', null, () => { safety.pregnant = true; reconcileSafety(); }],
         ['Ich bin nicht (mehr) schwanger', 'Der Trainingsfragebogen fragt beim nächsten Mal neu danach.', () => { tr.phase = null; state.aiPlanAnswers = { ...state.aiPlanAnswers, phase: null }; save({ silent: true }); reconcileSafety(); }],
       ]);
     }
     if ((tr.phase === 'none' || tr.phase === 'not_applicable') && safety.pregnant) {
-      return ask('Schwangerschaft', 'Im Trainingsfragebogen hast du keine Schwangerschaft angegeben, hier schon. Was stimmt aktuell?', [
+      return confirmAsk('Schwangerschaft', 'Im Trainingsfragebogen hast du keine Schwangerschaft angegeben, hier schon. Was stimmt aktuell?', [
         ['Ich bin schwanger', 'Wird auch im Trainingsfragebogen vermerkt. Bitte lass deinen Trainingsplan dann neu erstellen.', () => { tr.phase = 'pregnant'; state.aiPlanAnswers = { ...state.aiPlanAnswers, phase: 'pregnant' }; save({ silent: true }); reconcileSafety(); }],
         ['Ich bin nicht schwanger', null, () => { safety.pregnant = false; reconcileSafety(); }],
       ]);
@@ -232,9 +485,9 @@ export function runQuestionnaire() {
   function checkAgeAgainstTraining() {
     const g = HC.AGE_GROUPS[tr.age] ? String(tr.age) : null;
     if (!g || HC.ageGroupOf(p.age) === g) return next();
-    ask('Alter', `Im Trainingsfragebogen steht „${HC.AGE_GROUP_LABELS[g]}“, hier hast du ${p.age} eingegeben. Was stimmt?`, [
+    confirmAsk('Alter', `Im Trainingsfragebogen steht „${HC.AGE_GROUP_LABELS[g]}“, hier hast du ${p.age} eingegeben. Was stimmt?`, [
       [`${p.age} stimmt`, 'Die Altersgruppe im Trainingsfragebogen wird angepasst.', () => { state.aiPlanAnswers = { ...state.aiPlanAnswers, age: HC.ageGroupOf(p.age) }; save({ silent: true }); next(); }],
-      ['Alter korrigieren', null, () => { i--; next(); }],
+      ['Alter korrigieren', null, () => { i = cur; next(); }],
     ]);
   }
   function choice(title, hint, opts, key) {
@@ -269,8 +522,43 @@ export function runQuestionnaire() {
     save();
     // P0.1d: Lage erneut prüfen, bevor automatische Ziele berechnet und angezeigt werden.
     if (targetsBlocked()) return;
+    // Gleiche Prüfregeln wie bisher (Sonderfälle, Minderjährige, BMI-/Altersregeln, Schlauchmagen) – unverändert.
     const r = NR.assessNutrition(p, { ...safety, confirmed: true });
     if (!r.ok) return resultBlocked(r);
+    // Schlauchmagen-Modus bleibt ein eigener, fachlich begleiteter Modus mit Phasenzielen (keine Engine-Ziele).
+    if (r.bariatric || !engineOn()) return resultLegacy(r);
+    loadModel().then((m) => (m ? resultModel() : resultBlocked({ code: 'SAFETY_BLOCKED', reasons: [{ message: 'Das Tagesziel kann gerade nicht berechnet werden. Bitte versuche es gleich noch einmal.' }], alternatives: [] })));
+  }
+  /** Ergebnis aus dem einen Modell: EIN Tagesziel für heute, Wochenwerte nur aufklappbar. */
+  function resultModel() {
+    const s = NUI.settings();
+    const m = NUI.model(s);
+    if (!m.ok) {
+      const reasons = [{ message: m.text || 'Für deine Angaben berechnet AZM gerade kein automatisches Tagesziel.' }];
+      return resultBlocked({ code: m.code, reasons, alternatives: m.alternatives || [] });
+    }
+    const rec = NUI.targetsRecord(m, s);
+    const bt = rec.origin.byDayType;
+    const kind = rec.origin.dayTypes[S.weekdayIndex()];
+    const a = s.activity;
+    const goalName = GOALS.find((g) => g[0] === s.goal)[1];
+    openSheet('Dein Tagesziel', (close) => h('div', { class: 'stack', 'data-code': 'N1_MODEL_RESULT', 'data-kcal': String(rec.kcal) },
+      h('div', { class: 'row between' }, h('strong', { class: 'big' }, `${rec.kcal.toLocaleString('de-DE')} kcal`),
+        h('span', { class: 'small muted' }, `heute · ${kind === 'training' ? 'Trainingstag' : 'Ruhetag'} · Schätzung`)),
+      h('div', { class: 'stats four' }, MACROS.map(([k, , u], j) => h('div', { class: 'stat' }, h('strong', {}, `${rec[k]}`), h('span', { class: 'muted small' }, `${u} ${['', 'Eiweiß', 'KH', 'Fett'][j]}`)))),
+      h('p', { class: 'small', 'data-reason': '1' }, `Warum? Grundumsatz ${m.energy.bmr.toLocaleString('de-DE')} kcal aus Größe, Gewicht, Alter und Geschlecht, mal ${String(m.energy.pal).replace('.', ',')} für Alltag und Training${a ? ` (${ACTIVITY.find((x) => x[0] === a.activity)[1].toLowerCase()}, ${a.sessions} Trainingstage${a.sessionsSource === 'engine' || a.sessionsSource === 'custom' ? ' laut Plan' : ''})` : ''}, angepasst an dein Ziel „${goalName}“.`),
+      h('details', { class: 'small' }, h('summary', {}, 'Details'),
+        bt.training && bt.rest && bt.training.kcal !== bt.rest.kcal ? h('p', { class: 'small muted' }, `Trainingstag ${bt.training.kcal.toLocaleString('de-DE')} kcal, Ruhetag ${bt.rest.kcal.toLocaleString('de-DE')} kcal. AZM stellt jeden Tag automatisch auf den passenden Wert um.`) : h('p', { class: 'small muted' }, 'Jeder Tag hat dasselbe Ziel.'),
+        h('p', { class: 'small muted' }, `Im Schnitt ${rec.origin.avgKcal.toLocaleString('de-DE')} kcal pro Tag. Eiweiß, Fett und Kohlenhydrate richten sich nach deinem Gewicht und Ziel.`)),
+      h('p', { class: 'small muted' }, 'Schätzung, kein Messwert und keine ärztliche Beratung.'),
+      h('button', { class: 'btn primary block big', 'data-action': 'calc-apply', onclick: () => {
+        const access = SG.nutritionAccess(state, 'targets');
+        if (access.blocked) { close(); SG.showNutritionBlock(access); return; }
+        n.targets = NUI.targetsRecord(m, s); save(); close(); rerender();
+      } }, 'Als Tagesziel übernehmen'),
+      h('button', { class: 'btn ghost block', 'data-action': 'calc-edit-all', onclick: () => { close(); runQuestionnaire({ all: true }); } }, 'Angaben ändern')));
+  }
+  function resultLegacy(r) {
     const t = r.targets;
     openSheet('Dein geschätzter Bedarf', (close) => h('div', { class: 'stack' },
       h('p', { class: 'small muted' }, `Geschätzter Grundumsatz ${r.estimate.bmr} kcal · geschätzter Gesamtbedarf ${r.estimate.tdee} kcal${r.estimate.deficit ? ` · Defizit ${r.estimate.deficit} kcal` : ''} · Ziel: ${GOALS.find((g) => g[0] === p.goal)[1]}`),
@@ -282,16 +570,17 @@ export function runQuestionnaire() {
         : [r.notes.map((x) => h('p', { class: 'small warn' }, x)),
           h('p', { class: 'small muted' }, 'Das ist eine Schätzung, kein Messwert: Grundumsatz nach der Mifflin-St-Jeor-Formel, mal einem Faktor für Alltag und Training. Eiweiß ca. 2 g pro kg, Fett mind. 25 % der Kalorien, der Rest Kohlenhydrate. Keine medizinische Beratung.')],
       h('button', { class: 'btn primary block big', onclick: () => {
-        n.targets = { ...t, source: 'calc', rules: NR.NUTRITION_RULES_VERSION, at: Date.now() };
+        n.targets = { ...t, source: 'calc', rules: NR.NUTRITION_RULES_VERSION, at: Date.now(), ...(r.bariatric ? { bariatric: true } : {}) };
         save(); close(); rerender();
       } }, 'Als Tagesziel übernehmen')));
   }
   function resultBlocked(r) {
+    const own = ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT', 'BARIATRIC_EARLY', 'SAFETY_BLOCKED', 'MINOR'].includes(r.code);
     openSheet(TITLES[r.code] || 'Kein automatisches Ziel', (close) => h('div', { class: 'stack', 'data-code': r.code },
       r.reasons.map((x) => h('p', {}, x.message)),
       (r.alternatives || []).includes('keep') ? h('button', { class: 'btn primary block', onclick: () => { p.goal = 'keep'; close(); result(); } }, 'Mit „Gewicht halten“ berechnen') : null,
-      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT', 'BARIATRIC_EARLY'].includes(r.code) ? h('p', { class: 'small muted' }, 'Wenn dein Ärzte- oder Ernährungsteam dir Werte vorgegeben hat, kannst du sie als eigene Tagesziele eintragen. Eigene Werte werden nicht für den KI-Ernährungsplan verwendet.') : null,
-      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT', 'BARIATRIC_EARLY'].includes(r.code) ? h('button', { class: 'btn block', onclick: () => { close(); editTargets(); } }, 'Eigene Werte eintragen') : null,
+      own ? h('p', { class: 'small muted' }, 'Wenn dein Ärzte- oder Ernährungsteam dir Werte vorgegeben hat, kannst du sie als eigene Tagesziele eintragen. Eigene Werte werden nicht für den KI-Ernährungsplan verwendet.') : null,
+      own ? h('button', { class: 'btn block', onclick: () => { close(); editTargets(); } }, 'Eigene Werte eintragen') : null,
       n.targets ? h('p', { class: 'small muted' }, 'Deine bisherigen Tagesziele bleiben gespeichert, bis du sie änderst.') : null,
       h('button', { class: 'btn ghost block', onclick: () => { close(); rerender(); } }, 'Schließen')));
   }
@@ -328,9 +617,11 @@ export function editTargets() {
 }
 
 /** Hinweis, wenn gespeicherte Ziele nicht nach den aktuellen Regeln geprüft sind. Ändert nichts von selbst. */
-function targetsNotice() {
+function targetsNotice(hasUpdate = false) {
   const s = targetsStatus();
   if (!['unchecked', 'outdated', 'invalid'].includes(s.status)) return null;
+  // Mit dem einen Modell ersetzt der Vorschlag „Tagesziel aktualisieren“ (oben) den Hinweis auf ältere Ziele.
+  if (hasUpdate && s.status !== 'invalid') return null;
   const text = s.status === 'unchecked' ? 'Deine Tagesziele stammen aus einer früheren Version und sind noch nicht nach den neuen Regeln geprüft.'
     : s.status === 'outdated' ? 'Deine Tagesziele passen nicht mehr zu deinen Angaben im Bedarfsrechner.'
     : 'Deine Tagesziele passen rechnerisch nicht zusammen.';
@@ -351,9 +642,8 @@ export function renderFood() {
   const isFuture = k > dayKey();
   const maxD = new Date(); maxD.setDate(maxD.getDate() + 6); const maxDay = dayKey(maxD);
   const entries = dayEntries(k);
-  const sum = entries.reduce((acc, e) => { const t = totals(e.items, e.factor); for (const x in acc) acc[x] += t[x]; return acc; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  const sum = intakeOf(k);
   const suppList = suppEntries(k);
-  for (const { m } of suppList) for (const x in sum) sum[x] += Number(m[x]) || 0;
   const shift = (d) => { const x = new Date(k + 'T12:00'); x.setDate(x.getDate() + d); viewDay = dayKey(x) === dayKey() ? null : dayKey(x); rerender(); };
   const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
 
@@ -370,16 +660,25 @@ export function renderFood() {
     return page;
   }
 
+  // Höchstens EIN Vorschlag mit Begründung (Coach beim Essen), nur für heute.
+  const sug = isToday ? coachSuggestion() : null;
+  if (sug) page.append(coachCard(sug));
+
   if (!n.targets) {
     page.append(h('div', { class: 'card accent stack' }, h('h2', {}, 'Wie viel solltest du essen?'),
       h('p', { class: 'muted small' }, 'Ein paar kurze Fragen, dann kennst du deinen geschätzten Bedarf an Kalorien, Eiweiß, Kohlenhydraten und Fett.'),
-      h('button', { class: 'btn primary block big', onclick: runQuestionnaire }, 'Bedarf ermitteln')));
+      h('button', { class: 'btn primary block big', onclick: () => runQuestionnaire() }, 'Bedarf ermitteln')));
   }
 
-  const notice = targetsNotice();
+  const notice = targetsNotice(!!sug && sug.kind === 'update');
   if (notice) page.append(notice);
   const t = n.targets;
-  page.append(h('div', { class: 'card stack', onclick: t ? editTargets : null },
+  const tt = isToday ? todayTarget() : null;
+  page.append(h('div', { class: 'card stack', 'data-code': 'DAY_TARGET', onclick: t ? editTargets : null },
+    tt ? h('div', { class: 'stack day-target-head', 'data-today-kind': tt.kind },
+      h('div', { class: 'row between' }, h('span', { class: 'small strong' }, 'Tagesziel heute'),
+        h('span', { class: 'small muted' }, tt.kind === 'manual' ? 'eigene Werte' : tt.kind === 'training' ? 'Trainingstag' : 'Ruhetag')),
+      h('p', { class: 'small muted', 'data-target-reason': '1' }, tt.reason)) : null,
     MACROS.map(([key, label, unit]) => {
       const val = r0(sum[key]);
       // Fehlendes optionales Ziel (null) heißt „nicht festgelegt“, nicht 0 g.
@@ -665,13 +964,27 @@ async function shrinkImage(file, maxSize = 1024) {
 
 // ---------- Wasser ----------
 const fmtL = (ml) => `${(ml / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} l`;
-export function waterGoal() {
+/** Einheitliche Anzeige von Wassermengen (Essen-Tab und Startseite): Liter mit 1–2 Nachkommastellen, z. B. „0,25 l“. */
+export const fmtWater = (ml) => fmtL(Math.max(0, Math.round(ml || 0)));
+/**
+ * Wasserziel und seine Herkunft in einem Satz. Eigener Wert hat Vorrang; sonst etwa 35 ml je kg Körpergewicht
+ * (neueste Wiegung, sonst Gewicht aus dem Bedarfsrechner, sonst 80 kg), auf 0,25 l gerundet.
+ * @returns {{ml: number, source: 'own'|'bodyweight'|'profile'|'default', text: string}}
+ */
+export function waterGoalInfo() {
   const n = N();
-  if (n.waterGoal) return n.waterGoal;
-  const bw = state.bodyweight[state.bodyweight.length - 1];
-  const kg = (bw && bw.kg) || (n.profile && n.profile.weight) || 80;
-  return Math.round((kg * 35) / 250) * 250; // ca. 35 ml pro kg, auf 250 ml gerundet
+  if (n.waterGoal) return { ml: n.waterGoal, source: 'own', text: 'Dein eigener Wert. Zum Ändern auf die Zahl tippen.' };
+  const bw = latestBodyweight();
+  const pw = n.profile && Number.isFinite(n.profile.weight) ? n.profile.weight : null;
+  const kg = bw ? bw.kg : pw || 80;
+  const ml = Math.round((kg * 35) / 250) * 250; // ca. 35 ml pro kg, auf 250 ml gerundet
+  const kgTxt = String(Math.round(kg * 10) / 10).replace('.', ',');
+  const text = bw ? `Etwa 35 ml pro kg Körpergewicht (${kgTxt} kg, letzte Wiegung), auf 0,25 l gerundet.`
+    : pw ? `Etwa 35 ml pro kg Körpergewicht (${kgTxt} kg aus dem Bedarfsrechner), auf 0,25 l gerundet.`
+    : 'Etwa 35 ml pro kg Körpergewicht – ohne eingetragenes Gewicht gerechnet mit 80 kg.';
+  return { ml, source: bw ? 'bodyweight' : pw ? 'profile' : 'default', text };
 }
+export function waterGoal() { return waterGoalInfo().ml; }
 function addWater(k, ml) {
   const n = N();
   n.water = { ...(n.water || {}) };
@@ -686,7 +999,8 @@ function addWater(k, ml) {
   rerender();
 }
 function waterCard(k) {
-  const goal = waterGoal();
+  const info = waterGoalInfo();
+  const goal = info.ml;
   const ml = (N().water || {})[k] || 0;
   const pct = Math.min(100, (ml / goal) * 100);
   return h('div', { class: 'card stack water' },
@@ -695,6 +1009,7 @@ function waterCard(k) {
       h('button', { class: 'plain small', onclick: () => askNumber('Tagesziel Wasser', goal / 1000, (v) => { if (v) { N().waterGoal = Math.round(v * 1000); save(); rerender(); } }, { unit: 'Liter' }) },
         h('strong', {}, fmtL(ml)), ` / ${fmtL(goal)} `, h('span', { class: 'muted' }, ml >= goal ? '✓ geschafft' : `· noch ${fmtL(goal - ml)}`))),
     h('div', { class: 'bar' }, h('div', { class: `fill water ${ml >= goal ? 'done' : ''}`, style: `width:${pct}%` })),
+    h('p', { class: 'small muted', 'data-water-source': info.source }, info.text),
     h('div', { class: 'water-btns' },
       h('button', { class: 'btn', onclick: () => addWater(k, 250) }, '🥛 +250 ml'),
       h('button', { class: 'btn', onclick: () => addWater(k, 500) }, '🍶 +500 ml'),

@@ -1,5 +1,5 @@
 // AUTOMATISCH ERZEUGT aus js/exercise-db.js durch scripts/build-exercise-db.mjs – nicht von Hand ändern.
-// sha256(Quelle) = 4a49fa23da664c2376eb31cc8eb6d3a555a71d64434b1ab757daae1cc097f9c1
+// sha256(Quelle) = 14730e2a95c22c1fe9affbb0ef729106c8699fccfd58c53666c0ba222ec93201
 // AZM Exercise Database 2.0 – gemeinsame Datenquelle für App, Server (generate-plan) und Trainingsengine.
 //
 // Diese Datei ist REIN (keine Importe, kein DOM, kein Netz) und wird per scripts/build-exercise-db.mjs unverändert
@@ -9,14 +9,17 @@
 // - Alle 95 Alt-Einträge behalten Nummer, exakten Namen, Typ, Schritt, Gruppe, Bereich und Ausstattung (LEGACY).
 //   Daraus wird der bisherige Katalog (CATALOG/VALIDATOR_CATALOG) unverändert projiziert. Nummern werden nie neu vergeben.
 // - Jede Übung hat eine opake, unveränderliche exerciseId (nicht aus Nummer oder Bild abgeleitet).
-// - ALLE fachlichen Angaben (Muskelrollen, Muster, Ausstattung, Last, Schwierigkeit, Kanten) sind Entwürfe:
-//   provenance.status = 'draft', medicalSuitability = 'not_assessed'. Nichts davon ist fachlich geprüft.
-//   Automatische Empfehlungen dürfen nur 'verified' nutzen (heute: keine einzige Übung) – siehe recommendable().
+// - Fachliche Angaben (Muskelrollen, Muster, Ausstattung, Last, Schwierigkeit, Kanten) sind seit 15.12.2026 vom
+//   Auftraggeber freigegeben (Prüfliste B1, DOMAIN_REVIEW): provenance.status = 'verified' mit reviewerRole/reviewedAt.
+//   medicalSuitability bleibt 'not_assessed' (keine medizinische Eignungsaussage). Automatische Empfehlungen nutzen nur
+//   'verified' ohne offene Intensitätsklasse (HIIT/SIT bleiben gesperrt) – siehe recommendable().
 // - Keine Kontraindikationen, keine medizinischen Ersatzregeln: Kanten erlauben nie die Gründe 'medical' oder 'pain'.
 // - Schwierigkeit ist qualitativ (low/moderate/high), keine validierte Zahl (M05 §6.2).
 
 export const EXDB_SCHEMA_VERSION = 'exercise-2.0.0';
-export const EXDB_VERSION = 'exdb-2.0.0-draft.1';
+export const EXDB_VERSION = 'exdb-2.0.0';
+/** Fachliche Freigabe des Katalogs durch den Auftraggeber (AZM_RELEASE_FACHLICHE_PRUEFLISTE B1, Entscheidung 15.12.2026). */
+export const DOMAIN_REVIEW = Object.freeze({ reviewerRole: 'owner', reviewedAt: '2026-12-15', ref: 'AZM_RELEASE_FACHLICHE_PRUEFLISTE.B1' });
 export const REVIEW_STATUS = Object.freeze(['draft', 'needs_review', 'verified', 'deprecated']);
 export const CATEGORIES = Object.freeze(['resistance', 'cardio', 'mobility', 'warmup']);
 export const TARGET_KINDS = Object.freeze(['reps', 'hold_seconds', 'cardio_duration', 'carry_distance_or_time']);
@@ -495,7 +498,7 @@ function build(spec) {
     category,
     targetKinds: [TARGET[target]],
     movement: { primaryPattern: pats[0], secondaryPatterns: pats.slice(1), sideMode: SIDE[side], ...planeOf(pats[0]) },
-    muscleMap: { status: 'draft', granularity: 'muscle', complete: category === 'resistance' ? roles.length > 0 : true, roles },
+    muscleMap: { status: 'verified', granularity: 'muscle', complete: category === 'resistance' ? roles.length > 0 : true, roles },
     requirements,
     load: { semantics: LOAD[load], supportedModes: MODES[load], unit: load === 'na' ? null : load === 'band' ? 'band_level' : 'kg', legacyUiStep: legacy ? legacy.step : null },
     difficulty: { level: difficulty, skillDemand, stabilityDemand, basis: 'qualitative_draft' },
@@ -508,7 +511,7 @@ function build(spec) {
     legacy: legacy ? { azmNr: legacy.nr, legacyNames: [legacy.name], legacyType: legacy.type, legacyGroup: legacy.group, legacySub: legacy.sub, legacyNeeds: legacy.needs, mappingStatus: x.map || 'one_to_one' }
       : { azmNr: null, legacyNames: [], legacyType: category === 'cardio' || category === 'warmup' ? 'cardio' : TARGET[target] === 'reps' && load !== 'te' && load !== 'ph' && load !== 'md' ? 'reps' : 'weight', legacyGroup: null, legacySub: null, legacyNeeds: deriveNeeds(requirements), mappingStatus: 'new' },
     notes: x.note ? [x.note] : [],
-    provenance: { status: 'draft', origin: legacy ? 'legacy_catalog_v1' : 'gap_candidate', domainReview: {}, sourceIds: (M05_SOURCES[id] || []).slice(), reviewerRole: null, reviewedAt: null, catalogVersion: EXDB_VERSION },
+    provenance: { status: 'verified', origin: legacy ? 'legacy_catalog_v1' : 'gap_candidate', domainReview: { ref: DOMAIN_REVIEW.ref }, sourceIds: (M05_SOURCES[id] || []).slice(), reviewerRole: DOMAIN_REVIEW.reviewerRole, reviewedAt: DOMAIN_REVIEW.reviewedAt, catalogVersion: EXDB_VERSION },
   };
 }
 
@@ -530,7 +533,7 @@ const EDGES = [];
 /** @param {string} kind @param {string} from @param {string} to */
 const addEdge = (kind, from, to) => {
   const id = `${kind}:${from}->${to}`;
-  EDGES.push({ edgeId: id, kind, from, to, allowedReasons: kind === 'substitution' ? EQ.slice() : ['preference', 'variety'], transitive: false, loadTransfer: false, status: 'draft' });
+  EDGES.push({ edgeId: id, kind, from, to, allowedReasons: kind === 'substitution' ? EQ.slice() : ['preference', 'variety'], transitive: false, loadTransfer: false, status: 'verified' });
   const r = BY_ID.get(from);
   if (r) (kind === 'substitution' ? r.relations.substitutionEdgeIds : kind === 'progression' ? r.relations.progressionEdgeIds : r.relations.regressionEdgeIds).push(id);
 };
@@ -630,7 +633,7 @@ export function statsGroups(ex) {
   return { main, side: g('secondary').filter((k) => !main.includes(k)) };
 }
 
-/** Automatisch empfehlbar nur fachlich geprüfte Einträge (EX-01, SAFE-32). Heute: keiner. */
+/** Automatisch empfehlbar nur fachlich geprüfte Einträge (EX-01, SAFE-32). */
 /** @param {any} ex */
 export const recommendable = (ex) => !!ex && ex.provenance.status === 'verified' && ex.muscleMap.status === 'verified' && ex.safety.intensityClassOpen !== true;
 
@@ -653,7 +656,7 @@ export function validateDb() {
     if (r.provenance.simulated || /^sim\./.test(r.exerciseId)) errs.push(`SIMULATED_IN_PRODUCTION ${r.exerciseId}`);
     if (/^\d/.test(r.exerciseId) || /azm/.test(r.exerciseId)) errs.push(`ID_FROM_LEGACY ${r.exerciseId}`);
     if (!CATEGORIES.includes(r.category)) errs.push(`CATEGORY ${r.exerciseId}`);
-    if (r.provenance.status === 'verified') errs.push(`UNREVIEWED_MARKED_VERIFIED ${r.exerciseId}`);
+    if (r.provenance.status === 'verified' && (!r.provenance.reviewerRole || !r.provenance.reviewedAt)) errs.push(`UNREVIEWED_MARKED_VERIFIED ${r.exerciseId}`);
     if (r.safety.medicalSuitability !== 'not_assessed') errs.push(`MEDICAL_CLAIM ${r.exerciseId}`);
     if (r.category === 'resistance' && !r.muscleMap.roles.some((/** @type {any} */ x) => x.role === 'primary')) errs.push(`NO_PRIMARY_MUSCLE ${r.exerciseId}`);
     if (r.relations.variantOf && !BY_ID.has(r.relations.variantOf)) errs.push(`ORPHAN_VARIANT ${r.exerciseId}`);
