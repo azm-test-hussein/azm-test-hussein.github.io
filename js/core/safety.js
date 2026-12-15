@@ -27,7 +27,7 @@ import { ACTION_FEATURES, ACTION_MATRIX, ADAPTATION_FEATURES, resolveTrustedCont
 export const TOPIC_REASON = Object.freeze({
   pregnancy: 'PREGNANCY_SCOPE',
   birthWithin12Months: 'POSTPARTUM_SCOPE',
-  bariatricSurgeryEver: 'BARIATRIC_SCOPE',
+  // bariatricSurgeryEver: seit 15.12.2026 kein Ausschluss mehr (Entscheidung Auftraggeber, eigener Ernährungsmodus).
   exerciseRelevantCondition: 'CLINICAL_SCOPE',
   exerciseRelevantMedication: 'CLINICAL_SCOPE',
   medicalRestrictionOrRecovery: 'CLINICAL_SCOPE',

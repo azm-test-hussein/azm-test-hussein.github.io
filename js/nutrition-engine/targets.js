@@ -22,7 +22,8 @@ export function gateNutrition(profile, safety, purpose = 'targets') {
   const s = safety && typeof safety === 'object' ? safety : {};
   const sIssues = validateNutritionSafety(s.flags);
   if (sIssues.length) return fail(N_CODES.MISSING_SAFETY_INFO, { reasons: sIssues.map((i) => ({ field: i.field, code: i.code })) });
-  const special = SAFETY_FLAGS.filter((k) => s.flags[k] === true);
+  const special = SAFETY_FLAGS.filter((k) => s.flags[k] === true && k !== 'bariatric');
+  if (!special.length && s.flags.bariatric === true) return fail(N_CODES.BARIATRIC_MODE, { reasons: [{ field: 'safety.bariatric', code: 'bariatric_mode' }] });
   if (special.length) return fail(N_CODES.NOT_SUPPORTED, { reasons: special.map((k) => ({ field: `safety.${k}`, code: 'special_case' })) });
   if (!s.access || typeof s.access !== 'object') return fail(N_CODES.MISSING_SAFETY_INFO, { reasons: [{ field: 'safety.access', code: 'missing' }] });
   const access = evaluateNutritionAccess({ ...s.access, purpose });

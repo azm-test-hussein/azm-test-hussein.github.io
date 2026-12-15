@@ -50,7 +50,8 @@ export const NUTRITION_CRITERIA = Object.freeze([
   Object.freeze({ id: 'age', key: 'ageBand', alt: null, restricted: Object.freeze(['minor']), code: 'NOT_SUPPORTED', rule: 'NR.adultAge' }),
   Object.freeze({ id: 'pregnant', key: 'answers.pregnancy', alt: 'nutritionAnswers.pregnancy', restricted: Object.freeze(['yes']), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.pregnant' }),
   Object.freeze({ id: 'breastfeeding', key: 'nutritionAnswers.breastfeeding', alt: null, restricted: Object.freeze(['yes']), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.breastfeeding' }),
-  Object.freeze({ id: 'bariatric', key: 'answers.bariatricSurgeryEver', alt: 'nutritionAnswers.bariatricSurgeryEver', restricted: Object.freeze(['yes']), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.bariatric' }),
+  // Schlauchmagen (Entscheidung Auftraggeber 15.12.2026): kein Ausschluss mehr, eigener Modus im Bedarfsrechner.
+  Object.freeze({ id: 'bariatric', key: 'answers.bariatricSurgeryEver', alt: 'nutritionAnswers.bariatricSurgeryEver', restricted: Object.freeze([]), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.bariatric' }),
   Object.freeze({ id: 'eatingDisorder', key: 'answers.eatingDisorderOrCompensatoryExerciseConcern', alt: 'nutritionAnswers.eatingDisorderConcern', restricted: Object.freeze(['yes']), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.eatingDisorder' }),
   Object.freeze({ id: 'medical', key: 'nutritionAnswers.medicalNutritionCondition', alt: null, restricted: Object.freeze(['yes']), code: 'NOT_SUPPORTED', rule: 'SAFETY_FLAGS.medical' }),
   Object.freeze({ id: 'foodAllergy', key: 'nutritionAnswers.foodAllergy', alt: null, restricted: Object.freeze(['yes']), code: 'FOOD_ALLERGY', rule: 'Phase 3.2 FOOD_ALLERGY' }),

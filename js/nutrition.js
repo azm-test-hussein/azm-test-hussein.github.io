@@ -81,11 +81,13 @@ const GOALS = [
   ['keep', 'Gewicht halten', 'Der geschätzte Bedarf'],
   ['lose', 'Abnehmen', '15 % unter dem geschätzten Bedarf, höchstens 500 kcal'],
 ];
-export const PROFILE_KEYS = ['sex', 'age', 'height', 'weight', 'activity', 'sessions', 'goal'];
+export const PROFILE_KEYS = ['sex', 'age', 'height', 'weight', 'activity', 'sessions', 'goal', 'bariatricPhase'];
+const BARIATRIC_PHASES = [['0-1', 'Weniger als 1 Monat'], ['1-3', '1 bis 3 Monate'], ['3-6', '3 bis 6 Monate'], ['6-12', '6 bis 12 Monate'], ['12+', 'Mehr als 12 Monate']];
 export const profileOf = (p) => Object.fromEntries(PROFILE_KEYS.map((k) => [k, p && p[k] !== undefined ? p[k] : null]));
 export const safetyOf = (s) => (s ? Object.fromEntries(NR.SAFETY_FLAGS.map((k) => [k, s[k]])) : null);
 const TITLES = {
   NOT_SUPPORTED: 'Kein automatisches Ziel',
+  BARIATRIC_EARLY: 'Kostaufbau nach der OP',
   GOAL_NOT_ALLOWED: 'Dieses Ziel plant AZM nicht automatisch',
   TARGET_TOO_LOW: 'Ziel wäre zu niedrig',
   MACROS_INCONSISTENT: 'Kein stimmiges Ziel möglich',
@@ -160,6 +162,8 @@ export function runQuestionnaire() {
   let safety = null;
   const steps = [
     safetyStep,
+    // Schlauchmagen-Modus (Beta 15.12.): Phase nach der OP bestimmt die Ziele.
+    () => (safety && safety.bariatric ? choice('Wie lange ist deine OP her?', 'Die Ziele richten sich nach der Phase nach der Operation.', BARIATRIC_PHASES, 'bariatricPhase') : next()),
     () => choice('Geschlecht für die Formel', 'Die Formel für den Grundumsatz unterscheidet Männer und Frauen.', [['m', 'Männlich'], ['f', 'Weiblich']], 'sex'),
     () => number('Alter', 'Jahre', 'age', false),
     () => number('Größe', 'cm', 'height', false),
@@ -170,7 +174,7 @@ export function runQuestionnaire() {
   ];
   let i = 0;
   // Früher Abbruch bei Besonderheiten oder Minderjährigkeit: dann werden keine weiteren Körperdaten abgefragt.
-  const stopEarly = () => safety && (NR.SAFETY_FLAGS.some((k) => safety[k]) || (Number.isInteger(p.age) && p.age >= NR.NUTRITION_LIMITS.age.min && p.age < NR.NUTRITION_RULES.adultAge));
+  const stopEarly = () => safety && (NR.SAFETY_FLAGS.some((k) => safety[k] && k !== 'bariatric') || (safety.bariatric && p.bariatricPhase === '0-1') || (Number.isInteger(p.age) && p.age >= NR.NUTRITION_LIMITS.age.min && p.age < NR.NUTRITION_RULES.adultAge));
   const next = () => (i < steps.length && !stopEarly() ? steps[i++]() : result());
   const header = (title, hint) => h('div', { class: 'stack' },
     h('div', { class: 'small muted' }, `Frage ${i} von ${steps.length}`), h('h2', {}, title), hint ? h('p', { class: 'small muted' }, hint) : null);
@@ -271,8 +275,12 @@ export function runQuestionnaire() {
     openSheet('Dein geschätzter Bedarf', (close) => h('div', { class: 'stack' },
       h('p', { class: 'small muted' }, `Geschätzter Grundumsatz ${r.estimate.bmr} kcal · geschätzter Gesamtbedarf ${r.estimate.tdee} kcal${r.estimate.deficit ? ` · Defizit ${r.estimate.deficit} kcal` : ''} · Ziel: ${GOALS.find((g) => g[0] === p.goal)[1]}`),
       h('div', { class: 'stats four' }, MACROS.map(([k, , u], j) => h('div', { class: 'stat' }, h('strong', {}, `${t[k]}`), h('span', { class: 'muted small' }, `${u} ${['', 'Eiweiß', 'KH', 'Fett'][j]}`)))),
-      r.notes.map((x) => h('p', { class: 'small warn' }, x)),
-      h('p', { class: 'small muted' }, 'Das ist eine Schätzung, kein Messwert: Grundumsatz nach der Mifflin-St-Jeor-Formel, mal einem Faktor für Alltag und Training. Eiweiß ca. 2 g pro kg, Fett mind. 25 % der Kalorien, der Rest Kohlenhydrate. Keine medizinische Beratung.'),
+      r.bariatric ? h('div', { class: 'stack', 'data-code': 'BARIATRIC_MODE' },
+        h('p', { class: 'small' }, h('strong', {}, `Schlauchmagen-Modus · Trinken: mindestens ${r.bariatric.fluidMl / 1000} Liter am Tag`)),
+        r.notes.map((x) => h('p', { class: 'small' }, x)),
+        h('p', { class: 'small muted' }, `Eiweiß nach deinem Idealgewicht (${r.bariatric.idealWeight} kg, mindestens 60 g), Fett 30 % der Kalorien, Rest Kohlenhydrate. Vorgaben deines Ärzte- oder Ernährungsteams haben immer Vorrang. Keine medizinische Beratung.`))
+        : [r.notes.map((x) => h('p', { class: 'small warn' }, x)),
+          h('p', { class: 'small muted' }, 'Das ist eine Schätzung, kein Messwert: Grundumsatz nach der Mifflin-St-Jeor-Formel, mal einem Faktor für Alltag und Training. Eiweiß ca. 2 g pro kg, Fett mind. 25 % der Kalorien, der Rest Kohlenhydrate. Keine medizinische Beratung.')],
       h('button', { class: 'btn primary block big', onclick: () => {
         n.targets = { ...t, source: 'calc', rules: NR.NUTRITION_RULES_VERSION, at: Date.now() };
         save(); close(); rerender();
@@ -282,8 +290,8 @@ export function runQuestionnaire() {
     openSheet(TITLES[r.code] || 'Kein automatisches Ziel', (close) => h('div', { class: 'stack', 'data-code': r.code },
       r.reasons.map((x) => h('p', {}, x.message)),
       (r.alternatives || []).includes('keep') ? h('button', { class: 'btn primary block', onclick: () => { p.goal = 'keep'; close(); result(); } }, 'Mit „Gewicht halten“ berechnen') : null,
-      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT'].includes(r.code) ? h('p', { class: 'small muted' }, 'Wenn dein Ärzte- oder Ernährungsteam dir Werte vorgegeben hat, kannst du sie als eigene Tagesziele eintragen. Eigene Werte werden nicht für den KI-Ernährungsplan verwendet.') : null,
-      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT'].includes(r.code) ? h('button', { class: 'btn block', onclick: () => { close(); editTargets(); } }, 'Eigene Werte eintragen') : null,
+      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT', 'BARIATRIC_EARLY'].includes(r.code) ? h('p', { class: 'small muted' }, 'Wenn dein Ärzte- oder Ernährungsteam dir Werte vorgegeben hat, kannst du sie als eigene Tagesziele eintragen. Eigene Werte werden nicht für den KI-Ernährungsplan verwendet.') : null,
+      ['NOT_SUPPORTED', 'TARGET_TOO_LOW', 'MACROS_INCONSISTENT', 'BARIATRIC_EARLY'].includes(r.code) ? h('button', { class: 'btn block', onclick: () => { close(); editTargets(); } }, 'Eigene Werte eintragen') : null,
       n.targets ? h('p', { class: 'small muted' }, 'Deine bisherigen Tagesziele bleiben gespeichert, bis du sie änderst.') : null,
       h('button', { class: 'btn ghost block', onclick: () => { close(); rerender(); } }, 'Schließen')));
   }

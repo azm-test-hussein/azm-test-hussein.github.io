@@ -5,7 +5,7 @@
 //   c7e429bee640a60015be99cc95f68a9852ce8acd1c0adda7be36c988f6e76657  js/core/contracts.js
 //   48e3c39391b89183af7484c4ab61bcac0a3785deda70ef988bbeafba9ae51587  js/core/reason-codes.js
 //   fb2842e5f765642c9b879f1776b3c4b89109a6f6b2dd51c9c2c8e492c8e5f0ac  js/core/policy.js
-//   b7f6e62b436f21a2401541f3f605793fe793ad141af3bd62e361b7a5a1634b41  js/core/safety.js
+//   f3378fa9ce5c8606790061b6a41bda66448aa606ba57ad85342f802b0ebf1f95  js/core/safety.js
 //   f850899bc63a0096b94a8cd5cd22858cc398f41795876200a59307440be86eb0  js/core/legacy.js
 //   704cefaf799b6b3bbfa4afedac52a0f347a43df031d914da5fe78585444a019f  js/core/safety-display.js
 //   f47e28a23015959fd069e9bdfca243f76fdfb97e15d6849eb49dc088854e4451  js/core/client-adapter.js
@@ -1445,7 +1445,7 @@ const __azm_safety = (() => {
   const TOPIC_REASON = Object.freeze({
     pregnancy: 'PREGNANCY_SCOPE',
     birthWithin12Months: 'POSTPARTUM_SCOPE',
-    bariatricSurgeryEver: 'BARIATRIC_SCOPE',
+    // bariatricSurgeryEver: seit 15.12.2026 kein Ausschluss mehr (Entscheidung Auftraggeber, eigener Ernährungsmodus).
     exerciseRelevantCondition: 'CLINICAL_SCOPE',
     exerciseRelevantMedication: 'CLINICAL_SCOPE',
     medicalRestrictionOrRecovery: 'CLINICAL_SCOPE',

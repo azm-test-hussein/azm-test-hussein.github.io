@@ -757,6 +757,19 @@ export const NUTRITION_RULES = {
   toleranceManual: 13, // kcal, Rundung ganzer Gramm (±0,5 g × (4+4+9) = 8,5) + Ziel in Zehnern (±5)
 };
 
+// Schlauchmagen-Modus (Entscheidung Auftraggeber 15.12.2026: kein Ausschluss, eigene Ziele). Werte sind Entwurf und
+// fachlich zu prüfen. Grundlage: ASMBS-Leitlinie 2019 (Mechanick et al.: Eiweiß mind. 60 g/Tag, bis 1,5 g/kg
+// Idealgewicht, Flüssigkeit, lebenslange Supplementierung), AWMF-S3-Leitlinie 088-001 (Kostaufbau nach der OP).
+// Kalorien je Phase: übliche Orientierungswerte aus Klinik-Merkblättern (vorläufige AZM-Produktregel).
+export const BARIATRIC_PHASES = ['0-1', '1-3', '3-6', '6-12', '12+'];
+export const BARIATRIC_RULES = { proteinMin: 60, proteinPerKgIdeal: 1.2, proteinMaxPerKgIdeal: 1.5, idealBmi: 25, fluidMl: 1500, fatShare: 0.3,
+  kcalByPhase: { '1-3': 800, '3-6': 1000, '6-12': 1200 } };
+export const BARIATRIC_TIPS = [
+  'Eiweiß zuerst essen, 5–6 kleine Mahlzeiten, langsam essen und gut kauen.',
+  'Essen und Trinken trennen (etwa 30 Minuten Abstand), mindestens 1,5 Liter am Tag in kleinen Schlucken.',
+  'Zuckerhaltige Getränke und Alkohol meiden. Vitamine und Mineralstoffe lebenslang nach Absprache mit deinem Ärzteteam.',
+];
+
 export const SAFETY_FLAGS = ['pregnant', 'breastfeeding', 'bariatric', 'eatingDisorder', 'medical'];
 export const SAFETY_LABELS: Record<string, string> = {
   pregnant: 'Schwangerschaft',
@@ -877,15 +890,24 @@ export function assessNutrition(profile: Obj, safety: Obj): Obj {
   //    Gesundheitliche Besonderheiten werden zuerst geprüft, damit dafür keine Körperdaten nötig sind.
   const special: NIssue[] = [];
   for (const k of SAFETY_FLAGS) {
-    if (safety[k]) special.push({ field: `safety.${k}`, code: 'special_case', message: `${SAFETY_LABELS[k]}: Hier braucht es eine individuelle, fachlich begleitete Planung. AZM berechnet dafür keine automatischen Ziele.` });
+    if (safety[k] && k !== 'bariatric') special.push({ field: `safety.${k}`, code: 'special_case', message: `${SAFETY_LABELS[k]}: Hier braucht es eine individuelle, fachlich begleitete Planung. AZM berechnet dafür keine automatischen Ziele.` });
   }
   const minor = { field: 'age', code: 'minor', message: 'Unter 18 Jahren berechnet AZM keine automatischen Kalorien- und Makroziele. Die verwendete Formel wurde für Erwachsene entwickelt.' };
   const ageKnown = isPlain(profile) && isNum(profile.age) && Number.isInteger(profile.age) && profile.age >= NUTRITION_LIMITS.age.min && profile.age <= NUTRITION_LIMITS.age.max;
   if (ageKnown && profile.age < R.adultAge) special.push(minor);
   if (special.length) return { ok: false, code: 'NOT_SUPPORTED', reasons: special, alternatives: [] };
+  const bar = safety.bariatric === true;
+  if (bar) {
+    const ph = isPlain(profile) ? profile.bariatricPhase : undefined;
+    if (!BARIATRIC_PHASES.includes(ph)) return { ok: false, code: 'INVALID_INPUT', alternatives: [], reasons: [{ field: 'bariatricPhase', code: 'missing', message: 'Bitte gib an, wie lange deine OP her ist.' }] };
+    if (ph === '0-1') {
+      return { ok: false, code: 'BARIATRIC_EARLY', alternatives: [], reasons: [{ field: 'bariatricPhase', code: 'early', message: `In den ersten 4 Wochen nach der OP gilt der Kostaufbau deiner Klinik (erst flüssig, dann püriert). Ziel: mindestens ${BARIATRIC_RULES.proteinMin} g Eiweiß und ${BARIATRIC_RULES.fluidMl / 1000} Liter trinken, über den Tag verteilt.` }] };
+    }
+  }
   const pIssues = validateNutritionProfile(profile);
   if (pIssues.length) return { ok: false, code: 'INVALID_INPUT', reasons: pIssues, alternatives: [] };
   const p = profile;
+  if (bar) return assessBariatric(p);
 
   // 2) Gewichtsbezogene Produktregeln (BMI nur bei Erwachsenen, nur als grobes Screening)
   const bmi = bmiOf(p);
@@ -922,6 +944,30 @@ export function assessNutrition(profile: Obj, safety: Obj): Obj {
   const notes = bmi < R.bmiUnder ? ['Dein BMI liegt unter 18,5. Lass das bitte ärztlich abklären.'] : [];
   return { ok: true, targets, estimate, notes };
 }
+/** Schlauchmagen-Modus: Eiweiß nach Idealgewicht (BMI 25), Kalorien je Phase, ab 12 Monaten Bedarf ohne Defizit. */
+export function assessBariatric(p: Obj): Obj {
+  const B: Obj = BARIATRIC_RULES;
+  const R = NUTRITION_RULES;
+  const bmi = bmiOf(p);
+  const ideal = B.idealBmi * (p.height / 100) * (p.height / 100);
+  const protein = Math.round(Math.max(B.proteinMin, Math.min(B.proteinPerKgIdeal * ideal, B.proteinMaxPerKgIdeal * ideal)));
+  const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
+  const tdee = bmr * (ACTIVITY_FACTORS[p.activity] + Math.min(SESSION_FACTOR.maxSessions, p.sessions) * SESSION_FACTOR.perSession);
+  const late = p.bariatricPhase === '12+';
+  const kcal = late ? roundTo10(p.goal === 'gain' ? tdee + R.gainSurplus : tdee) : B.kcalByPhase[p.bariatricPhase];
+  const estimate = { bmr: Math.round(bmr), tdee: Math.round(tdee), deficit: 0, bmi: Math.round(bmi * 10) / 10 };
+  const fat = Math.round((kcal * B.fatShare) / 9);
+  const carbEnergy = kcal - 4 * protein - 9 * fat;
+  if (!isNum(kcal) || carbEnergy < 0) {
+    return { ok: false, code: 'MACROS_INCONSISTENT', estimate, alternatives: [],
+      reasons: [{ field: 'macros', code: 'exceeds_kcal', message: 'Für deine Angaben ergibt sich kein stimmiges Ziel. Bitte lass deine Ziele von deinem Ärzte- oder Ernährungsteam festlegen.' }] };
+  }
+  const targets = { kcal, protein, carbs: Math.round(carbEnergy / 4), fat };
+  const check = checkTargets(targets, 'calc');
+  if (!check.ok) return { ok: false, code: 'MACROS_INCONSISTENT', estimate, alternatives: [], reasons: check.issues };
+  const notes = [late ? 'Schlauchmagen-Modus: Bedarf ohne Defizit, Gewicht halten.' : 'Schlauchmagen-Modus: Kalorien als Orientierung für deine Phase nach der OP.', ...BARIATRIC_TIPS];
+  return { ok: true, targets, estimate, notes, bariatric: { phase: p.bariatricPhase, fluidMl: B.fluidMl, idealWeight: Math.round(ideal) } };
+}
 // ==== AZM-Ernährungsregeln – END ====
 
 // ---------- Ernährungsplan: Prüfung vor dem KI-Aufruf (ab App 1.68) ----------
@@ -937,8 +983,9 @@ const MEAL_ERRORS: Record<string, string> = {
   FOOD_ALLERGY: "Bei Lebensmittelallergien erstellt AZM vorerst keinen KI-Ernährungsplan, weil Zutaten noch nicht zuverlässig auf Allergene geprüft werden.",
   ALLERGY_IN_TEXT: "Allergien bitte nicht als Wunsch eintragen. Bitte beantworte die Frage zu Lebensmittelallergien in der App.",
   MACROS_INCONSISTENT: "Für deine Angaben lässt sich kein stimmiges automatisches Ziel berechnen.",
+  BARIATRIC_EARLY: "In den ersten 4 Wochen nach der OP gilt der Kostaufbau deiner Klinik. Danach erstellt AZM einen Plan für dich.",
 };
-export type MealInput = { targets: { kcal: number; protein: number; carbs: number; fat: number }; diet: string; meals: number; effort: string; extra: string };
+export type MealInput = { targets: { kcal: number; protein: number; carbs: number; fat: number }; diet: string; meals: number; effort: string; extra: string; smallPortions?: boolean };
 export type MealValidation = { ok: true; input: MealInput } | { ok: false; status: number; code: string; error: string; details: NIssue[]; alternatives: string[] };
 
 export function validateMealRequest(body: unknown): MealValidation {
@@ -947,8 +994,8 @@ export function validateMealRequest(body: unknown): MealValidation {
   if (!isObj(body)) return fail(400, "INVALID_INPUT", [{ field: "body", code: "invalid", message: "Die Anfrage muss ein JSON-Objekt sein." }]);
   if (!has(body.version)) return fail(426, "CLIENT_OUTDATED", [{ field: "version", code: "outdated", message: "Alte App-Version." }], [], "Bitte lade die App neu (neue Version) und ermittle deinen Bedarf noch einmal.");
   if (body.version !== 2) return fail(400, "INVALID_INPUT", [{ field: "version", code: "invalid", message: "Unbekannte Version der Anfrage." }]);
-  // Schlauchmagen-Modus der alten App: automatische KI-Planung bleibt bis zu einem geprüften Sicherheitsmodul gesperrt.
-  if (has(body.sleeve) && body.sleeve !== false) return fail(422, "NOT_SUPPORTED", [{ field: "sleeve", code: "special_case", message: "Schlauchmagen oder andere Adipositas-OP: derzeit kein automatischer Ernährungsplan." }]);
+  // Schlauchmagen (Entscheidung Auftraggeber 15.12.2026): kein Ausschluss mehr; Ziele kommen aus dem Schlauchmagen-Modus
+  // der Ernährungsregeln (Profil bariatricPhase). Das alte Feld „sleeve“ der App bis v1.67 wird nicht mehr ausgewertet.
 
   const a = assessNutrition(body.profile, body.safety);
   if (!a.ok) return fail(a.code === "INVALID_INPUT" ? 400 : 422, a.code, a.reasons, a.alternatives || []);
@@ -973,7 +1020,7 @@ export function validateMealRequest(body: unknown): MealValidation {
     else extra = dataText(body.extra);
   }
   if (issues.length) return fail(400, "INVALID_INPUT", issues, [], "Die Angaben zum Ernährungsplan sind unvollständig oder ungültig.");
-  return { ok: true, input: { targets: a.targets, diet, meals, effort, extra } };
+  return { ok: true, input: { targets: a.targets, diet, meals, effort, extra, ...(a.bariatric ? { smallPortions: true } : {}) } };
 }
 
 export function buildMealPrompt(m: MealInput): string {
@@ -984,6 +1031,8 @@ export function buildMealPrompt(m: MealInput): string {
     `Mahlzeiten pro Tag: ${m.meals} (Frühstück, Mittag, Abend, Rest als Snacks)`,
     `Kochaufwand: ${EFFORT[m.effort]}`,
     `Abneigungen/Unverträglichkeiten/Wünsche: ${m.extra || "keine"}`,
+    // Schlauchmagen-Modus: nur Planungsregeln an die KI, keine Diagnose (keine Gesundheitsdaten an Anthropic).
+    ...(m.smallPortions ? ["Portionen: sehr klein (höchstens etwa 200 g je Mahlzeit), eiweißbetont, weich und leicht kaubar; keine zuckerhaltigen Getränke, kein Alkohol, keine Getränke zu den Mahlzeiten"] : []),
   ].join("\n");
 }
 
