@@ -97,6 +97,17 @@ const toggleRow = (label, sub, on, fn, code) => h('button', { class: 'list-row',
   h('span', { class: 'grow left' }, h('div', {}, label), sub ? h('div', { class: 'small muted' }, sub) : null), h('span', { class: `cb ${on ? 'on' : ''}` }));
 const kindsText = (kinds) => Object.entries(kinds).map(([k, n]) => `${n}× ${BC.SOURCES[k]}`).join(', ');
 
+/** Schläge erklärt: aufklappbare Liste. @param {(() => void)|null} back */
+function techView(back) {
+  const plain = (t) => h('details', { class: 'box-tech', 'data-tech': t.k }, h('summary', {}, h('span', { class: 'strong' }, t.name), h('span', { class: 'small muted' }, t.short)),
+    h('ol', {}, t.steps.map((x) => h('li', {}, x))), h('p', { class: 'small' }, h('span', { class: 'strong' }, 'Häufiger Fehler: '), t.miss));
+  return h('div', { class: 'stack', 'data-code': 'BOX_TECH' },
+    h('p', { class: 'small muted' }, '„Vorne“ und „hinten“ gelten für Rechts- und Linkshänder. Übe jeden Schlag erst langsam im Stand, dann mit Schritten.'),
+    h('div', {}, BC.TECH.map(plain)),
+    h('p', { class: 'small muted' }, 'Abgeglichen mit Lehrunterlagen des Weltverbands AIBA, von Boxing Canada und mobilesport.ch. Ein Trainer sieht Fehler, die ein Text nicht zeigen kann.'),
+    back ? h('button', { class: 'btn block', 'data-action': 'box-tech-back', onclick: back }, 'Zurück') : null);
+}
+
 function setupSheet(o, then) {
   let partnerToday = true, more = false;
   const variant = state.sessions.filter((s) => (s.entries || []).some((e) => isBoxEx(e.exId))).length;
@@ -127,8 +138,8 @@ function setupSheet(o, then) {
         c.gear.includes('partner') && c.gear.includes('gloves') ? toggleRow('Heute mit Partner', null, partnerToday, () => { partnerToday = !partnerToday; draw(); }, 'partner') : null,
         more ? h('div', { class: 'stack' },
           h('div', { class: 'small', 'data-code': 'BOX_LIST' }, plan.phases.filter((p) => p.k === 'round').map((p) => h('div', {}, `Runde ${p.n}: ${p.title}`))),
-          h('p', { class: 'small muted' }, 'Jab = gerade mit der vorderen Hand. Cross = gerade mit der hinteren Hand. „Vorne“ und „hinten“ gelten für Rechts- und Linkshänder.'),
           soundRows(c, set)) : null,
+        h('button', { class: 'btn block', 'data-action': 'box-tech', onclick: () => wrap.replaceChildren(techView(draw)) }, 'Schläge erklärt'),
         h('button', { class: 'btn small ghost', 'data-action': 'box-more', onclick: () => { more = !more; draw(); } }, more ? 'Weniger anzeigen' : 'Ablauf und Ton anzeigen'),
         h('button', { class: 'btn primary block big', 'data-action': 'box-start', onclick: () => { close(); then(begin(plan, o)); } }, 'Los geht’s'),
         h('p', { class: 'small muted' }, 'Bei Atemnot, Schwindel oder Schmerzen sofort aufhören.')].filter(Boolean));
@@ -296,17 +307,20 @@ export function view(o) {
   const time = h('div', { class: 'box-time', 'data-code': 'BOX_TIME' });
   const bar = h('i');
   const pausedNow = !!s.pausedAt;
+  const tip = p.k === 'rest' && !pausedNow ? BC.restTip(next) : null;
   const page = h('div', { class: 'page training' }, head,
     h('div', { class: `card stack center box-clock ${pausedNow ? 'paused' : p.k}`, 'data-code': 'BOX_CLOCK', 'data-phase': p.k, 'data-n': p.n ? String(p.n) : null },
       h('div', { class: 'box-k' }, pausedNow ? 'Angehalten' : resuming ? 'Gleich geht’s weiter' : p.k === 'round' ? `Runde ${p.n} von ${plan.rounds}` : p.k === 'rest' ? `Danach Runde ${next.n}` : p.k === 'warmup' ? 'Vor den Runden' : p.k === 'ready' ? 'Aufwärmen startet' : 'Zum Schluss'),
       h('h2', {}, p.title), time, h('div', { class: 'box-bar' }, bar), line,
-      p.k === 'rest' ? h('div', { class: 'small' }, `Als Nächstes: ${next.title}`) : null),
+      p.k === 'rest' ? h('div', { class: 'small' }, `Als Nächstes: ${next.title}`) : null,
+      tip ? h('div', { class: 'box-tip', 'data-code': 'BOX_TIP' }, h('span', { class: 'strong' }, `${tip.name}: `), tip.text) : null),
     gap && pausedNow ? h('p', { class: 'light-banner small', 'data-code': 'BOX_GAP' }, 'AZM war im Hintergrund. Die Uhr hat so lange gewartet.') : null,
     pausedNow ? h('button', { class: 'btn primary block big', 'data-action': 'box-resume', onclick: resume }, '▶ Weiter')
       : h('div', { class: 'box-ctl' },
         h('button', { class: 'btn', 'aria-label': 'Zurück', 'data-action': 'box-back', onclick: () => skip(-1) }, '⏮'),
         h('button', { class: 'btn primary', 'data-action': 'box-pause', disabled: !!resuming, onclick: pause }, '⏸ Pause'),
         h('button', { class: 'btn', 'aria-label': 'Nächster Abschnitt', 'data-action': 'box-next', onclick: () => skip(1) }, '⏭')),
+    pausedNow ? h('button', { class: 'btn block', 'data-action': 'box-tech', onclick: () => openSheet('Schläge erklärt', techView(null)) }, 'Schläge erklärt') : null,
     p.k === 'round' ? h('p', { class: 'small muted center' }, plan.program === 'hiit' ? 'Schnell, aber sauber. Deckung oben, bei Schwindel aufhören.' : 'Zügig und kontrolliert: Du solltest noch kurz sprechen können. Deckung oben.') : null,
     o.report);
   els = { time, bar, line };

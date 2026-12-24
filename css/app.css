@@ -1050,7 +1050,16 @@ body.bg-on .page .card.box-clock.rest { background: linear-gradient(145deg, #6d9
 .box-time { font-family: var(--num); font-weight: 800; font-size: clamp(84px, 30vw, 132px); line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .box-bar { width: 100%; height: 8px; border-radius: 4px; background: rgba(127,110,95,.28); overflow: hidden; }
 .box-bar i { display: block; height: 100%; border-radius: 4px; background: currentColor; }
-.box-line { min-height: 2.5em; display: grid; place-items: center; font-size: 25px; font-weight: 800; line-height: 1.25; }
+.box-line { min-height: 3.75em; display: grid; place-items: center; font-size: 25px; font-weight: 800; line-height: 1.25; }
+.box-line:empty { display: none; }
+.box-tip { font-size: 17px; line-height: 1.35; max-width: 30ch; }
+.box-tech { border-bottom: 1px solid var(--line); }
+.box-tech summary { cursor: pointer; list-style: none; padding: 12px 28px 12px 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; position: relative; }
+.box-tech summary::-webkit-details-marker { display: none; }
+.box-tech summary::after { content: '+'; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 22px; font-weight: 700; }
+.box-tech[open] summary::after { content: '–'; }
+.box-tech ol { margin: 0 0 10px; padding-left: 22px; display: grid; gap: 6px; }
+.box-tech > p { margin: 0 0 14px; }
 .box-ctl { display: grid; grid-template-columns: 64px 1fr 64px; gap: 12px; }
 .box-ctl .btn { min-height: 60px; font-size: 18px; padding: 0; }
 .box-effort { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }

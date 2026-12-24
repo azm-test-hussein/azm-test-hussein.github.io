@@ -2,10 +2,10 @@
   "kind": "azm-beta",
   "stagingRef": "qecvcawjdsbxmzbkfqzt",
   "stagingName": "azm-staging",
-  "appVersion": "2.0-beta.18",
-  "swVersion": "jabby-v93",
-  "commit": "f748e2d59ed0cafb7bdf4f8d624e7d23a1108b83",
-  "builtAt": "2026-12-24T15:41:42.674Z",
+  "appVersion": "2.0-beta.19",
+  "swVersion": "jabby-v94",
+  "commit": "aca15c5bcdc5f2500bc1b96b254bef7e656f38d1",
+  "builtAt": "2026-12-24T15:54:31.043Z",
   "flags": {
     "js/p02-dev-config.js": {
       "SERVER_SYNC_V2": true,
@@ -60,7 +60,7 @@
   "sha256": {
     ".github/workflows/staging-functions.yml": "e81a0646bd429ed8ae4feefb64c0e931c2d018aa3c444eb592b415b7d8887a4b",
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "README.md": "b19771bdea0fc98f684253309ed4ed4fbb32483b6c26500c18060332d790d5ae",
+    "README.md": "752b2e1c1944545cd8802e33e67b4fb998c7d5869626876d549884589661caf8",
     "anim/female/01_0.jpg": "4c8831454fcfb70792de7a112c9121c778a3b6571f455c88fec02f16eb56cb57",
     "anim/female/01_1.jpg": "d1d8a5d0b579c1611009b2db1f702bc3d4abf0f8b87207b212f385b977a202bc",
     "anim/female/02_0.jpg": "afdaf78974c2a251c86699f181929c4da22928293b76170b436f9be398c79a8b",
@@ -451,7 +451,7 @@
     "bg/male/03_essen_male.jpg": "96dda619a724813e730450654382687dbcf6067f34fba9496b5a8ada900a61ac",
     "bg/male/04_fortschritt_male.jpg": "86e55087088a47725ddc61df0bb8c2a488ed8aeb6882ada14dea79c6927aab45",
     "bg/male/05_profil_male.jpg": "08bb5f93fe68339b706cd5ce7b675e2161915cecda8a6fcf9c7b73f225de3052",
-    "css/app.css": "fc23359f6e8b5f8553b84a627f9a1bc510cdfa58eee78f294de4e98983a64e3e",
+    "css/app.css": "ab45a7f6ff22f23b2c1b30c8efd1b71a2aaefaed8aa3a603d0b9ad5c5e5345b8",
     "fonts/manrope.woff2": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
     "fonts/montserrat.woff2": "06b16db7a969135d48d38c49183be7fb88d4452e2a3011957c7851941f4e4879",
     "fonts/outfit.woff2": "92684e4acde79ef07758cd09380b7e01e9824d8b061eddeda046f78c166d7b12",
@@ -466,7 +466,7 @@
     "index.html": "d8cdf70f77a9802fe7ffc10ea8131e0114211ee7e2faf1bb9a400083c0431ea7",
     "js/ai-coach-server-core.js": "9856c1f2d2a29f29f50c1a39564a8cac0ffce35166ed42b5ea6f9c9491005ec5",
     "js/aiplan.js": "e09081ba79b57097dae2e697f901559b89cb04942aa2dcefd256bce38f007e34",
-    "js/app.js": "80b14884e6c8166fe8b547fa5c13bba040480537898a6400519c11b0dc3c3398",
+    "js/app.js": "f4a41ecf9d49b9a66612becaa2f26483eafc110309e2331f843c42bc0b18220c",
     "js/azm-coach-ui.js": "76f77b60814c47819004ce6095dcab8a75d9137a8a32cb02cde3e6accbfd4786",
     "js/azm-coach/goals.js": "3deeff3d807f24421b38df85bfa41151ea9d0b688a2d9b3f8791bb099f3b1b0c",
     "js/azm-coach/index.js": "694bee04556887703e00ca35a48ad6ea28cb917d2a393e60155cb08bed2e055c",
@@ -479,8 +479,8 @@
     "js/barcode.js": "80c12b807ec032c15e938e6fd641913486f1865ddec83c33f3d230988fefebf7",
     "js/beta-config.js": "3eac0eb4a2e719e44e5de2e27332070ef1889acc4127df09b50b3ac9bd59d4a5",
     "js/beta-seed.js": "2871f47655867d2ecc4e953d6cdf605af9e891b7caf9cb35b6bd44e20d9d4509",
-    "js/boxing-core.js": "0dd94650872b2e767f8cf8bb8a136ed25d13eb3947cfc4af714edb8e1f0bc494",
-    "js/boxing.js": "83e3a21e3f55147a945ed6129c848bd49e8807e9c0a91d710484a7d354c1fe1e",
+    "js/boxing-core.js": "d335dd7e3bc0d4b4ab97f80987680e4841009f313cf281221faa79aed430d607",
+    "js/boxing.js": "744768cf8143f13978cc3d011f1d2dc2b1ada96a26b263726ff1d590c183fb6b",
     "js/buddy.js": "1f7fe6d22a8ab608a3e2d8cc696c74b3c6a3588dfe8cc51d58aa2b4667851700",
     "js/catalog.js": "9abf47f806e5652caea919811b8667035a0b14a5710aa2c5114d83c382d3d266",
     "js/cloud.js": "5782627db0e3f8fc89b3015447e30482b1fed5559e46872213cb43d4f563e5fd",
@@ -573,6 +573,6 @@
     "supabase/functions/generate-plan/index.ts": "7937166a73fa4d0dcf32b3fee4af1f1d509c5f4d6df77da4c9dd61c3d8f276ee",
     "supabase/functions/push/index.ts": "f8b97f963769c0b3f89884ad320c98878c177cf3b984956c2d1f2d40847023e4",
     "supabase/functions/reminders/index.ts": "76b44a3fc9cf9547495229daf53530ca2cc487a1c74bea3babb174157c61b0e9",
-    "sw.js": "0f074f1ec60e026d782c7b220cf0fee9eadfac3e0a819d8665643de52ba2ca46"
+    "sw.js": "f24f3de625afba929476016e035917d4de3452bb922873d7cfe2dedd3a1bb767"
   }
 }

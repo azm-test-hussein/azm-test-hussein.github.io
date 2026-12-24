@@ -24,11 +24,50 @@ export const ROUND_SECS = Object.freeze([60, 120, 180]);
 export const REST_SECS = Object.freeze([30, 60, 90]);
 export const SOURCES = Object.freeze({ shadow: 'Schattenboxen', bag: 'Sandsack', pads: 'Pratzen', rope: 'Seilspringen', moves: 'Beinarbeit und Deckung' });
 
-const COMBOS = {
+/**
+ * Kombinationen und Technikpunkte, am 24.12.2026 abgeglichen mit Lehrunterlagen (kein Trainer hat die Texte geprüft):
+ * [A] AIBA Coaches Manual (2010), Kap. 2.5, S. 34–69; [K] Boxing Canada, Club Coach Reference Material (2016), S. 36–63;
+ * [M] mobilesport.ch, Light-Contact Boxing: Technik/Schläge und Box-Technik.
+ * Folgen sind dort gelistet oder aus gelisteten Übergängen zusammengesetzt (Cross→Haken vorne A/K, Haken vorne→Cross A,
+ * Haken vorne→Aufwärtshaken hinten zum Körper→Haken vorne K S. 53, Ausweichen→Haken vorne K S. 59, Doppelhaken K S. 47).
+ */
+export const COMBOS = {
   new: ['Jab', 'Jab – Jab', 'Jab – Cross', 'Jab – Cross – Jab', 'Jab – Jab – Cross', 'Jab – Cross – Schritt zurück'],
-  some: ['Jab – Cross – Haken vorne', 'Jab – Jab – Cross', 'Cross – Haken vorne – Cross', 'Jab zum Körper – Cross zum Kopf', 'Jab – Cross – Ausweichen – Cross', 'Jab – Aufwärtshaken hinten – Haken vorne'],
-  pro: ['Jab – Cross – Haken vorne – Cross', 'Jab – Jab – Cross – Haken zum Körper', 'Cross – Haken vorne – Aufwärtshaken hinten', 'Jab – Cross – Abrollen – Haken vorne – Cross', 'Doppelhaken vorne (Körper, Kopf) – Cross', 'Jab – Ausweichen – Cross – Haken vorne – Cross'],
+  some: ['Jab – Cross – Haken vorne', 'Jab – Jab – Cross', 'Haken vorne – Cross', 'Jab zum Körper – Cross', 'Jab – Cross – Ausweichen – Haken vorne', 'Aufwärtshaken hinten zum Körper – Haken vorne'],
+  pro: ['Jab – Cross – Haken vorne – Cross', 'Jab – Jab – Cross – Haken vorne zum Körper', 'Haken vorne – Aufwärtshaken hinten zum Körper – Haken vorne', 'Jab – Cross – Abrollen – Haken vorne', 'Haken vorne zum Körper – Haken vorne – Cross', 'Jab – Ausweichen – Haken vorne zum Körper – Haken vorne'],
 };
+/** Erklärungen: so geht’s (steps), typischer Fehler (miss), match = Wort in den Kombinationen. */
+export const TECH = Object.freeze([
+  { k: 'stance', name: 'Grundstellung', short: 'So stehst du vor und nach jedem Schlag.', match: null,
+    steps: ['Schräg stehen, Füße etwa schulterbreit, die stärkere Hand hinten.', 'Knie leicht beugen, Gewicht auf beide Fußballen verteilen.', 'Vordere Faust auf Augenhöhe, hintere Faust an die Wange.', 'Kinn tief, Ellbogen nah am Körper.'], miss: 'Kinn oben, Beine durchgestreckt oder Füße zu eng.' },
+  { k: 'fist', name: 'Faust und Handgelenk', short: 'Schützt deine Hände.', match: null,
+    steps: ['Daumen außen über die Finger legen, nie in die Faust.', 'Mit den Knöcheln treffen, Handgelenk gerade.', 'Locker bleiben und die Faust erst kurz vor dem Treffer fest schließen.', 'Am Sandsack und an Pratzen Bandagen unter den Handschuhen tragen.'], miss: 'Das Handgelenk knickt beim Treffer ab. Dann leichter schlagen.' },
+  { k: 'jab', name: 'Jab', short: 'Gerader Schlag mit der vorderen Hand.', match: 'Jab',
+    steps: ['Vorderen Arm gerade nach vorn strecken, Schulter dreht mit.', 'Am Ende zeigt der Handrücken nach oben.', 'Die hintere Hand bleibt an der Wange.', 'Auf demselben Weg schnell zurück.'], miss: 'Die Hand kommt tief zurück und das Gesicht ist offen.' },
+  { k: 'cross', name: 'Cross', short: 'Gerader Schlag mit der hinteren Hand.', match: 'Cross',
+    steps: ['Vom hinteren Fußballen abdrücken, die Ferse dreht nach außen.', 'Hüfte und Schulter drehen nach vorn, das Gewicht geht aufs vordere Bein.', 'Arm gerade strecken, Handrücken nach oben.', 'Die vordere Hand bleibt oben, danach gleich zurück.'], miss: 'Nur aus dem Arm schlagen, ohne den Körper zu drehen.' },
+  { k: 'hook', name: 'Haken vorne', short: 'Seitlicher Schlag mit der vorderen Hand.', match: 'Haken vorne',
+    steps: ['Ellbogen etwa rechtwinklig beugen, der Unterarm ist waagerecht.', 'Hüfte und vorderer Fuß drehen nach innen, der Arm geht mit.', 'Die hintere Hand bleibt am Kinn.', 'Auf kurzem Weg zurück.'], miss: 'Weit ausholen oder den Arm strecken.' },
+  { k: 'upper', name: 'Aufwärtshaken hinten', short: 'Schlag von unten mit der hinteren Hand.', match: 'Aufwärtshaken hinten',
+    steps: ['Knie leicht beugen, Oberkörper etwas zur hinteren Seite drehen.', 'Aus Beinen und Hüfte nach oben schlagen, der Ellbogen bleibt gebeugt.', 'Die Handfläche zeigt zu dir.', 'Die vordere Hand bleibt oben.'], miss: 'Die Hand vorher weit fallen lassen.' },
+  { k: 'body', name: 'Zum Körper', short: 'Derselbe Schlag, nur tiefer.', match: 'zum Körper',
+    steps: ['In die Knie gehen, bis die Schulter auf Höhe des Ziels ist.', 'Den Rücken gerade lassen und nach vorn schauen.', 'Die andere Hand schützt das Gesicht.', 'Danach gleich wieder hoch in die Grundstellung.'], miss: 'Nach unten schlagen, statt in die Knie zu gehen.' },
+  { k: 'slip', name: 'Ausweichen', short: 'Den Kopf seitlich aus der Linie nehmen.', match: 'Ausweichen',
+    steps: ['Knie leicht beugen, Hüfte und Schultern etwas zur Seite drehen.', 'Der Kopf geht nur eine Handbreit zur Seite.', 'Beide Hände bleiben oben, der Blick nach vorn.'], miss: 'Zu weit zur Seite kippen und das Gleichgewicht verlieren.' },
+  { k: 'roll', name: 'Abrollen', short: 'Unter einem Haken durchtauchen.', match: 'Abrollen',
+    steps: ['In die Knie gehen, dem gedachten Haken entgegen.', 'Oberkörper in einem kleinen Bogen auf die andere Seite bringen.', 'Wieder aufrichten, Hände die ganze Zeit oben.'], miss: 'Aus dem Rücken bücken oder auf den Boden schauen.' },
+  { k: 'step', name: 'Schritt zurück', short: 'Mit den Füßen aus der Reichweite gehen.', match: 'Schritt zurück',
+    steps: ['Vorne abdrücken, der hintere Fuß geht zuerst.', 'Der vordere Fuß folgt, der Abstand bleibt gleich.', 'Auf den Fußballen bleiben, Füße nie kreuzen.'], miss: 'Auf den Fersen landen oder die Hände sinken lassen.' },
+]);
+/** Welche Erklärungen kommen in diesen Zeilen vor? @param {string[]} lines */
+export const techIn = (lines) => TECH.filter((t) => t.match && lines.some((l) => l.includes(/** @type {string} */ (t.match))));
+/** Ein Techniktipp für die Pause: passend zur nächsten Runde, wechselt von Runde zu Runde. @param {any} next */
+export function restTip(next) {
+  if (!next || (next.src !== 'shadow' && next.src !== 'bag' && next.src !== 'pads')) return null;
+  const list = techIn(next.lines);
+  const t = list[(next.n - 1) % (list.length || 1)];
+  return t ? { name: t.name, text: t.steps[Math.floor((next.n - 1) / list.length) % t.steps.length] } : null;
+}
 const MOVES = ['Kleine Schritte vor und zurück, Deckung oben', 'Seitlich gehen, Füße nie kreuzen', 'Oberkörper links und rechts ausweichen', 'Abrollen: in die Knie, unter dem Haken durch', 'Im Kreis bewegen, Richtung wechseln', 'Schritt zurück, Schritt vor, ein lockerer Jab'];
 const ROPE = ['Locker mit beiden Füßen springen', 'Im Wechsel links und rechts', 'Locker weiter, Schultern entspannt'];
 
