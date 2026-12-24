@@ -25,7 +25,7 @@ const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samsta
 /** @type {Record<string, string>} */
 const TYPE_LABEL = { full_a: 'Ganzkörper A', full_b: 'Ganzkörper B', full_c: 'Ganzkörper C', upper_a: 'Oberkörper A', upper_b: 'Oberkörper B', lower_a: 'Unterkörper A', lower_b: 'Unterkörper B', push: 'Drücken', pull: 'Ziehen', legs: 'Beine' };
 /** @type {Record<string, string>} */
-const KIND_LABEL = { rest: 'Ruhetag', strength_only: 'Kraft', cardio_only: 'Ausdauer', combined: 'Kraft + Ausdauer', unknown: 'Tage offen', none: 'kein Engine-Plan' };
+const KIND_LABEL = { rest: 'Ruhetag', strength_only: 'Kraft', cardio_only: 'Ausdauer', combined: 'Kraft + Ausdauer', unknown: 'Tage offen', none: 'kein Intelligenter Plan' };
 /** @type {Record<string, string>} */
 const DAY_TYPE = { training: 'Trainingstag', rest: 'Ruhetag' };
 /** @type {Record<string, string>} */
@@ -101,9 +101,11 @@ function model() {
   // Ernährungs-Eingabe exakt wie im Essen-Tab (gleiche gespeicherte Einstellungen; Safety-Entscheidung des App-Gates).
   const ti = /** @type {any} */ (NUI.targetsInput(ns, access));
   const plan = eng.plan && eng.plan.ok ? eng.plan : null;
+  // Der EINE Plan: ohne Engine-Plan gelten die Trainingstage des eigenen Wochenplans (wie Start, Kalender und Essen-Tab).
+  const customDays = plan ? undefined : S.week().map((/** @type {any} */ id, /** @type {number} */ i) => (id ? { weekday: i, name: (S.dayById(id) || { name: 'Training' }).name } : null)).filter(Boolean);
   const week = /** @type {any} */ (CO.buildJointWeek({
     coachGoal, goalOverride: { trainingGoal: goal.trainingGoal, nutritionGoal: goal.nutritionGoal },
-    training: { plan }, energy: ti.energy,
+    training: { plan, ...(customDays && customDays.length ? { customDays } : {}) }, energy: ti.energy,
     nutrition: { profile: { sex: ti.profile.sex, age: ti.profile.age, height: ti.profile.height, weight: ti.profile.weight }, safety: ti.safety, mealsPerDay: ti.mealsPerDay,
       ...(ti.readiness ? { readiness: ti.readiness } : {}), ...(!preview && ti.adjustment ? { adjustment: ti.adjustment } : {}) },
     mealPlan: st().mealPlan,
@@ -120,7 +122,8 @@ function model() {
   const progress = /** @type {any} */ (CO.evaluateProgress({
     asOf, nutritionGoal: ns.goal, currentTargetKcal: curKcal, estimatedTee: current && current.ok ? current.energy.avgTee : undefined,
     weights: NUI.weightsFromApp(), intake, exposures,
-    trainingDays: plan ? plan.sessions.map((/** @type {any} */ s) => s.weekday).filter((/** @type {any} */ d) => Number.isInteger(d)) : Array.isArray(req.days) ? req.days : [],
+    // Trainingstage aus dem EINEN Plan (Engine- oder eigener Plan); Boxen u. a. zählt über sessionDates mit, wenn erfasst.
+    trainingDays: S.planWeekdays(),
     sessionDates, checkins: eng.checkins, ...(today ? { readiness: today.readiness } : {}),
     ...(plan ? { strengthSessions: EUI.strengthSessions(), consumedSessionIds: Array.isArray(plan.consumedSessionIds) ? plan.consumedSessionIds : [] } : {}),
   }));
@@ -142,7 +145,7 @@ function homeCard(m) {
   const n = m.rec.proposals.filter((/** @type {any} */ p) => p.requiresConfirmation).length;
   return h('div', { class: 'card stack', 'data-code': 'N2_HOME' },
     h('div', { class: 'row between' }, h('h2', {}, 'AZM Coach'), h('span', { class: 'pill' }, 'Entwurf')),
-    h('p', { class: 'small muted' }, 'Training und Ernährung gemeinsam – die Engines entscheiden, du bestätigst.'),
+    h('p', { class: 'small muted' }, 'Training und Ernährung gemeinsam – AZM schlägt vor, du bestätigst.'),
     d ? h('div', { class: 'list-row small', 'data-n2-today': d.nutrition ? d.nutrition.dayType : 'none' },
       h('span', { class: 'grow' }, `Heute: ${trainingLine(m, d)}`),
       h('span', {}, d.nutrition ? `${fmt(d.nutrition.kcal)} kcal · geschätzt` : 'Ernährungsziele offen')) : null,
@@ -272,12 +275,13 @@ function goalDetail(m, area) {
 /** @param {any} m @param {any} d */
 function trainingLine(m, d) {
   if (m.week.training.ok) {
+    if (m.week.training.source === 'custom_plan') return d.training.sessions.length ? `${d.training.sessions.map((/** @type {any} */ s) => s.name).join(', ')} (eigener Plan)` : 'Ruhetag (eigener Plan)';
     if (!d.training.sessions.length) return d.training.kind === 'cardio_only' ? 'Ausdauer' : 'Ruhetag';
     return d.training.sessions.map((/** @type {any} */ s) => `${TYPE_LABEL[s.type] || s.type}${s.minutesTypical ? ` · ca. ${s.minutesTypical} Min` : ''}`).join(', ') + (d.training.kind === 'combined' ? ' + Ausdauer' : '');
   }
-  // Ohne Engine-Plan: bestehender App-Plan.
+  // Ohne Intelligenten Plan: bestehender eigener Plan.
   const tp = S.todayPlan();
-  return tp.today ? `${tp.today.name} (App-Plan)` : 'Ruhetag (App-Plan)';
+  return tp.today ? `${tp.today.name} (eigener Plan)` : 'Ruhetag (eigener Plan)';
 }
 
 /** @param {any} m */
@@ -288,7 +292,7 @@ function todayCard(m) {
   if (!d) return c;
   c.append(h('div', { class: 'list-row', 'data-n2-today-training': d.training.kind },
     h('span', { class: 'grow' }, h('div', { class: 'small muted' }, 'Training'), h('div', {}, trainingLine(m, d))),
-    basisTag('planned', m.week.training.ok ? 'Engine-Plan' : 'App-Plan')));
+    basisTag('planned', m.week.training.engine ? 'Intelligenter Plan' : 'Eigener Plan')));
   const logged = m.intake.find((/** @type {any} */ x) => x.date === m.asOf);
   c.append(h('div', { class: 'list-row', 'data-n2-today-nutrition': d.nutrition ? d.nutrition.dayType : m.week.nutrition.code },
     h('span', { class: 'grow' }, h('div', { class: 'small muted' }, d.nutrition ? `Ernährung · ${DAY_TYPE[d.nutrition.dayType]}` : 'Ernährung'),
@@ -309,7 +313,25 @@ function todayCard(m) {
 function nutritionBlockText(m) {
   if (m.access.blocked) return 'Gesperrt (Sicherheitsprüfung) – dein Tagebuch bleibt nutzbar.';
   const t = m.week.nutrition;
+  const fields = missingFields(t.targets);
+  if (t.code === 'INVALID_INPUT' && fields.length) return `Diese Angaben fehlen oder passen nicht: ${fields.join(', ')}. Bitte im Bedarfsrechner (Tab Essen) prüfen.`;
   return t.text || NE.textOf(t.code) || 'Keine Ziele berechenbar.';
+}
+
+/** Fehlertext; bei fehlenden/ungültigen Angaben mit den betroffenen Feldern. @param {any} r */
+function failText(r) {
+  const f = missingFields(r);
+  if (r && r.code === 'INVALID_INPUT' && f.length) return `Diese Angaben fehlen oder passen nicht: ${f.join(', ')}. Bitte im Bedarfsrechner (Tab Essen) prüfen.`;
+  return (r && (NE.textOf(r.code))) || 'Nicht übernommen.';
+}
+/** Verständliche Feldnamen für fehlende/ungültige Angaben (statt nur „Einige Angaben fehlen“). @type {Record<string, string>} */
+const FIELD_LABEL = { sex: 'Geschlecht', age: 'Alter', height: 'Größe', weight: 'Körpergewicht', goal: 'Ziel', activity: 'Alltagsaktivität', pal: 'Alltagsaktivität',
+  basePal: 'Alltagsaktivität', sessions: 'Trainings pro Woche', training: 'Trainingsplan', mealsPerDay: 'Mahlzeiten pro Tag', profile: 'Körperdaten (Geschlecht, Alter, Größe, Gewicht)', bariatricPhase: 'Zeit seit der OP' };
+/** @param {any} r Engine-Ergebnis mit reasons[{field}] oder fields[] @returns {string[]} */
+export function missingFields(r) {
+  if (!r || typeof r !== 'object') return [];
+  const raw = [...(Array.isArray(r.reasons) ? r.reasons.map((/** @type {any} */ x) => x && x.field) : []), ...(Array.isArray(r.fields) ? r.fields : [])];
+  return [...new Set(raw.filter((f) => typeof f === 'string' && FIELD_LABEL[f]).map((f) => FIELD_LABEL[f]))];
 }
 
 /** @param {any} m */
@@ -324,12 +346,13 @@ function weekCard(m) {
   c.append(h('div', { 'data-n2-days': '1' }, m.week.days.map((/** @type {any} */ d, /** @type {number} */ i) => h('div', { class: `list-row small ${i === wd ? 'today' : ''}`, 'data-day': String(i), 'data-kind': d.training.kind, 'data-day-type': d.nutrition ? d.nutrition.dayType : '' },
     h('strong', { style: 'width:30px;flex:none' }, DAYS_SHORT[i]),
     h('span', { class: 'grow' },
-      h('div', {}, m.week.training.ok ? (d.training.sessions.length ? d.training.sessions.map((/** @type {any} */ s) => TYPE_LABEL[s.type] || s.type).join(', ') : KIND_LABEL[d.training.kind] || d.training.kind) : '–'),
+      h('div', {}, m.week.training.ok ? (d.training.sessions.length ? d.training.sessions.map((/** @type {any} */ s) => s.name || TYPE_LABEL[s.type] || s.type).join(', ') : KIND_LABEL[d.training.kind] || d.training.kind) : '–'),
       h('div', { class: 'muted' }, d.nutrition ? `${DAY_TYPE[d.nutrition.dayType]} · ${fmt(d.nutrition.kcal)} kcal` : 'Ernährungsziele offen')),
     d.meals && d.meals.planned ? h('span', { class: 'pill', title: 'Mahlzeiten geplant' }, `${d.meals.planned} Mahlz.`) : null))));
-  if (!m.week.training.ok) c.append(h('p', { class: 'small muted', 'data-code': 'N2_NO_ENGINE_PLAN' }, 'Kein Engine-Trainingsplan – alle Tage bekommen dieselben Ernährungsziele. Den Plan erstellst du im Tab Training.'));
+  if (m.week.training.source === 'custom_plan') c.append(h('p', { class: 'small muted', 'data-code': 'N2_CUSTOM_PLAN' }, 'Trainings- und Ruhetage aus deinem eigenen Plan.'));
+  else if (!m.week.training.ok) c.append(h('p', { class: 'small muted', 'data-code': 'N2_NO_ENGINE_PLAN' }, 'Kein Intelligenter Plan – alle Tage bekommen dieselben Ernährungsziele. Den Plan erstellst du im Tab Training.'));
   if (m.week.codes.includes('TRAINING_GOAL_DIFFERS')) c.append(h('p', { class: 'small muted' }, 'Hinweis: Der gespeicherte Trainingsplan wurde für ein anderes Trainingsziel erstellt.'));
-  c.append(h('p', { class: 'small muted' }, 'Alle Ernährungswerte geschätzt; Trainingstage geplant (Engine).'));
+  c.append(h('p', { class: 'small muted' }, 'Alle Ernährungswerte geschätzt; Trainingstage aus deinem Plan.'));
   return c;
 }
 
@@ -381,7 +404,7 @@ function logCard(m) {
     for (const sess of open) c.append(h('div', { class: 'list-row small', 'data-n2-post': sess.sessionId }, h('span', { class: 'grow' }, sess.label),
       h('button', { class: 'btn small', 'data-action': 'n2-post-open', onclick: () => EUI.openPostCheckin(sess, 'coach') }, 'Einschätzen')));
   } else c.append(h('p', { class: 'small muted', 'data-n2-post': 'none' }, 'Keine Einheit in den letzten 24 Stunden mit bekanntem Ende.'));
-  if (!plan) { c.append(h('p', { class: 'small muted' }, 'Sätze, Ausdauer und Phasen erfasst du, sobald es einen Engine-Plan gibt (Tab Training).')); return c; }
+  if (!plan) { c.append(h('p', { class: 'small muted' }, 'Sätze, Ausdauer und Phasen erfasst du, sobald es einen Intelligenten Plan gibt (Tab Training).')); return c; }
   c.append(h('div', { class: 'list-row small' }, h('span', { class: 'grow' }, 'Krafteinheit mit Sätzen, Reserve, Schmerz und Muskelversagen'),
     h('a', { class: 'btn small', href: '#/training', 'data-action': 'n2-log-strength' }, 'Im Training')));
   const blocks = /** @type {any[]} */ (EUI.cardioBlocks());
@@ -407,7 +430,7 @@ function logCard(m) {
 function proposalsCard(m) {
   const r = m.rec;
   const c = h('div', { class: 'card stack', 'data-code': 'N2_PROPOSALS', 'data-dominant': r.dominant || '' }, h('h2', {}, 'Vorschläge'));
-  if (!r.proposals.length) c.append(h('p', { class: 'small muted', 'data-code': 'N2_NO_PROPOSALS' }, 'Aktuell keine Vorschläge. Die Engines melden sich, sobald es Daten dafür gibt.'));
+  if (!r.proposals.length) c.append(h('p', { class: 'small muted', 'data-code': 'N2_NO_PROPOSALS' }, 'Aktuell keine Vorschläge. AZM meldet sich, sobald es genug Daten dafür gibt.'));
   for (const p of r.proposals) {
     c.append(h('div', { class: 'stack', 'data-proposal': p.id, 'data-source': p.source, 'data-confirm': p.requiresConfirmation ? '1' : '0' },
       h('div', { class: 'row between' }, h('strong', {}, p.title), h('span', { class: 'pill' }, SOURCE_LABEL[p.source] || p.source)),
@@ -418,7 +441,7 @@ function proposalsCard(m) {
   if (r.suppressed.length) {
     c.append(h('details', { class: 'small', 'data-code': 'N2_SUPPRESSED' }, h('summary', {}, `Zurückgestellt (${r.suppressed.length})`),
       r.suppressed.map((/** @type {any} */ s) => h('div', { class: 'list-row small', 'data-suppressed': s.id, 'data-rule': s.rule },
-        h('span', { class: 'grow' }, s.title, h('br'), h('span', { class: 'muted' }, s.ruleText)), h('span', { class: 'pill' }, 'H_DEV')))));
+        h('span', { class: 'grow' }, s.title, h('br'), h('span', { class: 'muted' }, s.ruleText)), h('span', { class: 'pill' }, 'Regel')))));
   }
   c.append(h('p', { class: 'small muted' }, 'Nichts wird automatisch geändert. Jede Änderung gilt erst nach deiner Bestätigung.'));
   return c;
@@ -475,10 +498,10 @@ async function apply(m, p) {
       else setMsg('block', (msg && msg.code) || 'NOT_APPLIED', msg ? msg.text : 'Nicht übernommen.');
     } else if (a.kind === 'trend_adjustment') {
       const r = NUI.acceptTrendProposal(m.progress.weight.trend, NUI.settings());
-      setMsg(r.ok ? 'ok' : 'block', r.code, r.ok ? NE.N_TEXTS.ADJUSTMENT_APPLIED : (NE.textOf(r.code) || 'Nicht übernommen.'));
+      setMsg(r.ok ? 'ok' : 'block', r.code, r.ok ? NE.N_TEXTS.ADJUSTMENT_APPLIED : failText(r));
     } else if (a.kind === 'apply_targets') {
       const r = m.current && m.current.ok ? NUI.applyTargets(m.current, NUI.settings()) : { ok: false, code: m.current ? m.current.code : 'SAFETY_BLOCKED' };
-      setMsg(r.ok ? 'ok' : 'block', r.code, r.ok ? 'Tagesziele aus der Engine übernommen (geschätzt).' : (NE.textOf(r.code) || 'Nicht übernommen.'));
+      setMsg(r.ok ? 'ok' : 'block', r.code, r.ok ? 'Tagesziele übernommen (geschätzt).' : failText(r));
     } else setMsg('block', 'UNKNOWN_ACTION', 'Nicht übernommen.');
   } catch (e) {
     console.error(e);
@@ -488,6 +511,6 @@ async function apply(m, p) {
 
 function rulesCard() {
   return h('div', { class: 'card stack', 'data-code': 'N2_RULES' }, h('details', { class: 'small' }, h('summary', {}, 'Wie der Coach Widersprüche auflöst'),
-    h('div', { class: 'stack' }, CO.CONFLICT_RULES.map((r) => h('p', { class: 'small', 'data-rule': r.id }, r.text, ' ', h('span', { class: 'pill' }, r.status)))),
-    h('p', { class: 'small muted' }, 'Produktregeln (H_DEV), fachlich nicht freigegeben. Ziele und Lasten berechnen ausschließlich die Engines.')));
+    h('div', { class: 'stack' }, CO.CONFLICT_RULES.map((r) => h('p', { class: 'small', 'data-rule': r.id }, r.text, ' ', h('span', { class: 'pill' }, r.status === 'H_DEV' ? 'Entwurf' : r.status)))),
+    h('p', { class: 'small muted' }, 'Regeln von AZM (Entwurf), fachlich noch nicht geprüft. Ziele und Gewichte berechnet AZM nach festen Regeln, nicht die KI.')));
 }

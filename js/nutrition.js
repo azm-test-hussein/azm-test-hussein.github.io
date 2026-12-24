@@ -10,6 +10,7 @@ import * as M from './mealplan.js';
 import { h, fmtDate, openSheet, closeSheet, askNumber, askText, toast, confirmSheet } from './ui.js';
 import { NUTRITION_ENGINE_UI } from './n1-dev-config.js';
 import { FOOD_RECORDS } from './nutrition-engine/foods.data.js';
+import * as FD from './nutrition-engine/foods.js';
 
 let rerender = () => {};
 export const setRerender = (fn) => { rerender = fn; if (NUI) NUI.init({ rerender: () => rerender() }); };
@@ -659,7 +660,7 @@ export function renderFood() {
   if (isFuture) {
     page.append(M.foodCard(k),
       h('p', { class: 'small muted center' }, 'Vorschau aus deinem Ernährungsplan. Eintragen kannst du ab dem jeweiligen Tag.'),
-      h('a', { class: 'btn block', href: '#/mealplan' }, '🛒 Einkaufsliste & Woche'));
+      h('button', { class: 'btn block', onclick: () => M.showShopping() }, '🛒 Einkaufsliste & Woche'));
     return page;
   }
 
@@ -701,6 +702,7 @@ export function renderFood() {
   page.append(waterCard(k));
   page.append(microCard(k, entries));
 
+  page.append(foodSearchCard(k));
   page.append(h('div', { class: 'add-row' },
     h('button', { class: 'btn primary big grow', onclick: () => takePhoto(k) }, '📷 Foto'),
     h('button', { class: 'btn primary big grow', onclick: () => scanFood(k) }, '▥ Code'),
@@ -938,6 +940,92 @@ function pickRecent(k) {
         h('span', { class: 'grow left' }, h('div', {}, e.title), h('div', { class: 'muted small' }, `${count}× gegessen · ${fmtDate(e.ts)}`)),
         h('strong', {}, `${r0(t.kcal)}`));
     }) : h('p', { class: 'muted' }, 'Noch keine früheren Einträge.')));
+}
+
+// ---------------- Lebensmittel suchen (ohne KI, AZM 2.0.4) ----------------
+// Suche in der freigegebenen Lebensmitteldatenbank (js/nutrition-engine/foods.data.js, BLS/USDA). Favoriten und
+// zuletzt gegessene Lebensmittel zuerst. Eintrag in derselben Form wie Foto/Barcode (items mit kcal und Makros).
+const SEARCH_SHOWN = 5;
+/** Zuletzt gegessene (neueste zuerst) und als Favorit markierte Lebensmittel aus dem Tagebuch. */
+function knownFoods() {
+  const recentIds = []; const favoriteIds = []; const lastGrams = new Map();
+  const favs = N().favorites;
+  for (const e of [...N().log].sort((a, b) => b.ts - a.ts)) {
+    if (e.deleted || typeof e.foodId !== 'string') continue;
+    if (!recentIds.includes(e.foodId)) recentIds.push(e.foodId);
+    if (!lastGrams.has(e.foodId) && e.items && e.items[0]) lastGrams.set(e.foodId, Math.round(e.items[0].grams * (e.factor || 1)));
+    if (favs.includes(e.key) && !favoriteIds.includes(e.foodId)) favoriteIds.push(e.foodId);
+  }
+  return { recentIds, favoriteIds, lastGrams };
+}
+
+function foodSearchCard(k) {
+  const input = h('input', { class: 'text-input', type: 'search', placeholder: 'Lebensmittel suchen', 'aria-label': 'Lebensmittel suchen', autocomplete: 'off', enterkeyhint: 'search', 'data-food-search': '1' });
+  const results = h('div', { class: 'stack', 'data-food-results': '1' });
+  let all = false;
+  const draw = () => {
+    const q = input.value.trim();
+    const kn = knownFoods();
+    const list = FD.searchFoods(q, { favoriteIds: kn.favoriteIds, recentIds: kn.recentIds, limit: 40 });
+    const shown = all ? list : list.slice(0, SEARCH_SHOWN);
+    const nodes = [];
+    if (!q && list.length) nodes.push(h('div', { class: 'group-label' }, 'Zuletzt gegessen'));
+    if (!q && !list.length && document.activeElement === input) nodes.push(h('p', { class: 'small muted' }, 'Tippe ein Lebensmittel, z. B. Haferflocken, Banane oder Magerquark.'));
+    if (q && !list.length) nodes.push(h('p', { class: 'small muted', 'data-code': 'FOOD_NOT_FOUND' }, 'Nichts gefunden. Versuch ein anderes Wort oder nutze Foto, Code oder Text.'));
+    for (const f of shown) {
+      const fav = kn.favoriteIds.includes(f.id);
+      nodes.push(h('button', { class: 'list-row', 'data-food-id': f.id, onclick: () => pickFoodAmount(f, k) },
+        h('span', { class: 'thumb ph' }, fav ? '★' : kn.recentIds.includes(f.id) ? '↺' : '🍽'),
+        h('span', { class: 'grow left' }, h('div', {}, f.name_de), h('div', { class: 'muted small' }, `${r0(f.per100g.kcal)} kcal je 100 g · E ${r0(f.per100g.protein)} · K ${r0(f.per100g.carbs)} · F ${r0(f.per100g.fat)}`)),
+        h('span', { class: 'muted' }, '›')));
+    }
+    if (list.length > shown.length) nodes.push(h('button', { class: 'btn ghost block small', 'data-more': '1', onclick: () => { all = true; draw(); } }, `Mehr anzeigen (${list.length - shown.length})`));
+    results.replaceChildren(...nodes);
+  };
+  input.addEventListener('input', () => { all = false; draw(); });
+  input.addEventListener('focus', draw);
+  draw();
+  return h('div', { class: 'card stack', 'data-code': 'FOOD_SEARCH' }, input, results);
+}
+
+const FOOD_SOURCE = { USDA_SR28: 'USDA', BLS_4_0: 'BLS' };
+/** Menge wählen und eintragen. @param {any} food @param {string} k @param {number} [grams] @param {string} [meal] */
+function pickFoodAmount(food, k, grams, meal) {
+  const steps = FD.portionSteps(food);
+  const last = knownFoods().lastGrams.get(food.id);
+  let g = grams || last || steps.start;
+  const ts = k === dayKey() ? Date.now() : new Date(k + 'T12:00').getTime();
+  let m = meal || mealFor(ts);
+  const chips = [...new Set([...(last ? [last] : []), ...steps.chips])].sort((a, b) => a - b);
+  const draw = (wrap) => {
+    const { item } = FD.foodLogItem(food, g);
+    wrap.replaceChildren(...[
+      h('h2', {}, food.name_de),
+      h('div', { class: 'stats four', 'data-food-totals': '1' }, MACROS.map(([key, , u], i) => h('div', { class: 'stat' }, h('strong', { 'data-k': key }, r0(item[key])), h('span', { class: 'muted small' }, `${u} ${['', 'Eiweiß', 'KH', 'Fett'][i]}`)))),
+      h('div', { class: 'group-label' }, 'Menge'),
+      h('div', { class: 'stepper wide' },
+        h('button', { class: 'sbtn', 'aria-label': 'weniger', onclick: () => { g = Math.max(steps.step, g - steps.step); draw(wrap); } }, '−'),
+        h('button', { class: 'sval', 'data-grams': String(g), onclick: () => askNumber(`${food.name_de}: Menge in g`, g, (v) => pickFoodAmount(food, k, v > 0 ? Math.min(3000, Math.round(v)) : g, m), { unit: 'g', decimals: false }) },
+          h('span', {}, `${g} g`), h('small', {}, 'antippen zum Eingeben')),
+        h('button', { class: 'sbtn', 'aria-label': 'mehr', onclick: () => { g = Math.min(3000, g + steps.step); draw(wrap); } }, '+')),
+      h('div', { class: 'chips' }, chips.map((c) => h('button', { class: `chip ${c === g ? 'sel' : ''}`, 'data-portion': String(c), onclick: () => { g = c; draw(wrap); } }, `${c} g`))),
+      h('div', { class: 'group-label' }, 'Mahlzeit'),
+      h('div', { class: 'chips' }, Object.entries(MEALS).map(([key, l]) => h('button', { class: `chip ${m === key ? 'sel' : ''}`, onclick: () => { m = key; draw(wrap); } }, l))),
+      h('p', { class: 'small muted' }, `Werte aus der Lebensmitteldatenbank (${FOOD_SOURCE[food.provenance && food.provenance.source] || 'Tabelle'}), geschätzt.`),
+      h('button', { class: 'btn primary block big', 'data-food-add': '1', onclick: () => addFoodEntry(food, g, k, m) }, 'Eintragen'),
+    ]);
+  };
+  openSheet('Lebensmittel', () => { const wrap = h('div', { class: 'stack', 'data-code': 'FOOD_AMOUNT' }); draw(wrap); return wrap; });
+}
+
+function addFoodEntry(food, grams, k, meal) {
+  const { item, micros } = FD.foodLogItem(food, grams);
+  const ts = k === dayKey() ? Date.now() : new Date(k + 'T12:00').getTime();
+  const entry = { id: S.uid(), ts, date: k, meal, title: food.name_de, note: `Werte aus der Lebensmitteldatenbank, ${grams} g. Menge antippen zum Ändern.`, items: [item], factor: 1, source: 'food_db', foodId: food.id, updatedAt: Date.now() };
+  if (Object.keys(micros).length) { entry.micros = micros; entry.microsKcal = item.kcal; }
+  entry.key = entryKey(entry.title, entry.items);
+  N().log.push(entry);
+  save(); closeSheet(); rerender(); toast(`${food.name_de} eingetragen`);
 }
 
 // ---------------- Bild verkleinern ----------------

@@ -176,7 +176,7 @@ export function createSimulatedQuota(o) {
 
 /** Deutsche Formulierung einer Engine-Entscheidung aus freigegebenen Codes (Simulation einer KI-Antwort). @param {any} payload */
 function simulatedExplanation(payload) {
-  const dec = /** @type {any} */ (DECISION_TEXT)[payload.decision] || /** @type {any} */ (READINESS_TEXT)[payload.decision] || /** @type {any} */ (CARDIO_TEXT)[payload.decision] || 'Die Engine hat eine Entscheidung getroffen.';
+  const dec = /** @type {any} */ (DECISION_TEXT)[payload.decision] || /** @type {any} */ (READINESS_TEXT)[payload.decision] || /** @type {any} */ (CARDIO_TEXT)[payload.decision] || 'AZM hat eine Entscheidung getroffen.';
   const parts = payload.codes.map((/** @type {string} */ c) => /** @type {any} */ (CODE_TEXT)[c]).filter(Boolean).slice(0, 2);
   const nums = payload.allowedNumbers.length >= 2 ? ` Konkret: von ${String(payload.allowedNumbers[0]).replace('.', ',')} auf ${String(payload.allowedNumbers[1]).replace('.', ',')}.` : '';
   const text = `${dec}${parts.length ? ' Grund: ' + parts.join(' ') : ''}${nums} Du entscheidest, ob du das übernimmst.`.replace(/\d+(?:[.,]\d+)?/g, (m) => (payload.allowedNumbers.includes(Number(m.replace(',', '.'))) ? m : ''));

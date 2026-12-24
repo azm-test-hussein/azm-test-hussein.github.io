@@ -1,4 +1,4 @@
-// Vorlage "5er-Split (Hussein)" und Supplement-Vorlage.
+// Vorlage „5er-Split (Vorlage)“ und Supplement-Vorlage (für alle Nutzer, neutral benannt).
 const S = [12, 10, 8, 6];
 const ABS = ['15-20', '15-20', '15-20', '15-20'];
 

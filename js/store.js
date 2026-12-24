@@ -4,6 +4,7 @@ import { buildTemplate, buildSuppTemplate } from './template.js';
 import { gate, released, currentNotice, retainLocalWarnings, mergeRetainedWarnings, setSafetyContext, legacyWarningsReadable, feedbackKind } from './safety-gate.js';
 import { mentionsAllergy } from './nutrition-rules.js';
 import { sessionLabel } from './engine-today.js';
+import { mergeSteps } from './health-import.js';
 
 const LEGACY_KEY = 'jabbynator.v1';
 let KEY = LEGACY_KEY;
@@ -414,6 +415,8 @@ export function merge(a, b) {
   for (const x of [...(older.measures || []), ...(newer.measures || [])]) ms.set(x.date, x);
   out.measures = [...ms.values()].sort((x, y) => x.date.localeCompare(y.date));
   out.badges = [...new Set([...(older.badges || []), ...(newer.badges || [])])];
+  // Schritte (Apple-Health-Import): je Tag ein Wert, nichts geht beim Zusammenführen verloren.
+  if (older.steps || newer.steps) out.steps = mergeSteps(older.steps, newer.steps);
   out.suppLog = { ...older.suppLog };
   for (const [d, ids] of Object.entries(newer.suppLog || {})) out.suppLog[d] = [...new Set([...(out.suppLog[d] || []), ...ids])];
   if (out.active && sessions.has(out.active.id)) out.active = null;

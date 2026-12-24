@@ -5,7 +5,7 @@
 //  * BASE_PAL_PLUS_TRAINING – Trainingsenergie ausschließlich aus dem Trainingsplan (geplante Einheiten), nie aus anderer Quelle.
 // Der Coach berechnet weder Ziele noch Lasten selbst; maßgeblich sind die Ergebnisse der Engines.
 import { buildWeekPlan } from '../training-engine/planner.js';
-import { trainingWeekSummary, dayTypeOf } from '../nutrition-engine/bridge.js';
+import { trainingWeekSummary, trainingSummaryFromWeekdays, dayTypeOf } from '../nutrition-engine/bridge.js';
 import { resolveAccounting } from '../nutrition-engine/energy.js';
 import { planTargets } from '../nutrition-engine/targets.js';
 import { planWeek } from '../nutrition-engine/meals.js';
@@ -29,6 +29,18 @@ export function summarySource(plan) {
   if (!isObj(plan)) return null;
   const c = isObj(plan.cardio) && Array.isArray(plan.cardio.blocks) ? plan.cardio : null;
   return c ? { ok: plan.ok, strength: plan, cardioBlocks: c.blocks, slots: Array.isArray(c.slots) ? c.slots : [] } : plan;
+}
+
+/**
+ * Eigener Wochenplan (Plan-Editor, kein Engine-Plan) → planähnliche Form (nur Wochentage und Namen). Übungen/Lasten
+ * entscheidet weiterhin der eigene Plan. days = [{ weekday, name }]
+ * @param {any} days
+ */
+export function customPlanSource(days) {
+  const list = (Array.isArray(days) ? days : []).filter((d) => isObj(d) && Number.isInteger(d.weekday) && d.weekday >= 0 && d.weekday <= 6);
+  if (!list.length) return null;
+  const sessions = list.map((d, index) => ({ index, weekday: d.weekday, type: 'custom', name: String(d.name || 'Training'), exercises: [], timeline: null }));
+  return Object.freeze({ ok: true, code: 'CUSTOM_PLAN', source: 'custom', sessions });
 }
 
 /**
@@ -61,6 +73,8 @@ export function buildJointWeek(input) {
   const t = isObj(i.training) ? i.training : {};
   /** @type {any} */ let plan = null; let planSource = 'none';
   if (isObj(t.plan) && t.plan.ok === true) { plan = t.plan; planSource = 'stored'; }
+  // Der EINE Plan (store.planDays/planWeekdays): ohne Engine-Plan gilt der eigene Wochenplan (nur Wochentage/Dauer).
+  else if (Array.isArray(t.customDays) && customPlanSource(t.customDays)) { plan = customPlanSource(t.customDays); planSource = 'custom_plan'; }
   else if (isObj(t.request)) { plan = t.db ? buildWeekPlan({ ...t.request, goal: goal.trainingGoal }, t.db) : buildWeekPlan({ ...t.request, goal: goal.trainingGoal }); planSource = 'engine_preview'; }
   const planOk = !!plan && plan.ok === true;
   /** @type {string[]} */ const codes = [];
@@ -68,7 +82,10 @@ export function buildJointWeek(input) {
   if (planOk && planGoal && planGoal !== goal.trainingGoal) codes.push(WEEK_CODES.TRAINING_GOAL_DIFFERS);
   if (!planOk) codes.push(WEEK_CODES.NO_TRAINING_PLAN);
   // EINE Zusammenfassung für alles Weitere (Tagesarten UND ggf. Trainingsenergie).
-  const summary = planOk ? /** @type {any} */ (trainingWeekSummary(summarySource(plan))) : null;
+  // Eigener Plan: dieselbe Zusammenfassung wie im Essen-Tab (nur Tagesart, Minuten unbekannt).
+  const summary = !planOk ? null : planSource === 'custom_plan'
+    ? /** @type {any} */ (trainingSummaryFromWeekdays(plan.sessions.map((/** @type {any} */ x) => x.weekday)))
+    : /** @type {any} */ (trainingWeekSummary(summarySource(plan)));
   const summaryOk = !!summary && summary.ok === true;
 
   const n = isObj(i.nutrition) ? i.nutrition : {};
@@ -93,7 +110,7 @@ export function buildJointWeek(input) {
     const mp = isObj(i.mealPlan) && Array.isArray(i.mealPlan.days) && isObj(i.mealPlan.days[d]) && Array.isArray(i.mealPlan.days[d].meals) ? i.mealPlan.days[d].meals : null;
     return Object.freeze({
       weekday: d,
-      training: Object.freeze({ kind: sd ? sd.kind : (planOk ? 'unknown' : 'none'), sessions: ses.map((s) => ({ index: s.index, type: s.type, exercises: Array.isArray(s.exercises) ? s.exercises.length : 0,
+      training: Object.freeze({ kind: sd ? sd.kind : (planOk ? 'unknown' : 'none'), sessions: ses.map((s) => ({ index: s.index, type: s.type, ...(s.name && s.type === 'custom' ? { name: s.name } : {}), exercises: Array.isArray(s.exercises) ? s.exercises.length : 0,
         minutesTypical: s.timeline && s.timeline.minutes ? s.timeline.minutes.typical : null })), cardioMinutes: sd ? sd.cardioMinutes : null, source: planSource, planned: true }),
       nutrition: nd ? Object.freeze({ dayType: nd.dayType, kcal: nd.kcal, protein: nd.protein, carbs: nd.carbs, fat: nd.fat, fiber: nd.fiber, estimated: true }) : null,
       // Tagesart der Ernährung folgt der Trainingsart; bei vorsichtiger Bereitschaft werden Trainingstage wie Ruhetage behandelt.
@@ -112,7 +129,7 @@ export function buildJointWeek(input) {
   });
   return Object.freeze({
     ok: true, code: WEEK_CODES.OK, codes: Object.freeze(codes), goal,
-    training: Object.freeze({ ok: planOk, code: plan ? plan.code : WEEK_CODES.NO_TRAINING_PLAN, source: planSource, planGoal, plan: planOk ? plan : null }),
+    training: Object.freeze({ ok: planOk, engine: planOk && planSource !== 'custom_plan', code: plan ? plan.code : WEEK_CODES.NO_TRAINING_PLAN, source: planSource, planGoal, plan: planOk ? plan : null }),
     summary: summaryOk ? summary : null,
     nutrition: Object.freeze({ ok: targets.ok === true, code: targets.code, text: targets.text || null, targets, input: targetsInput }),
     accounting, days: Object.freeze(days), mealWeek,

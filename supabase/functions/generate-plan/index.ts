@@ -970,9 +970,71 @@ export function assessBariatric(p: Obj): Obj {
 }
 // ==== AZM-Ernährungsregeln – END ====
 
+// ---------- Ernährungsplan: EIN Tagesziel (AZM 2.0.4) ----------
+// Die App rechnet ihr Tagesziel mit der Ernährungsengine (js/nutrition-engine: Mifflin-St Jeor × Aktivitätswert PAL)
+// und schickt es als dayTarget mit (F.todayTarget()). Der Server prüft es auf Plausibilität gegen seine eigene
+// Schätzung mit derselben Formel (engineMealTargets) und nutzt es nur dann; sonst gilt die eigene Schätzung.
+// Die Sicherheitsprüfung (assessNutrition: Sonderfälle, Alter, BMI-Regeln, Mindestkalorien) bleibt unverändert davor,
+// der Schlauchmagen-Modus nutzt immer die Serverziele. tests/nutrition-meal-target.test.mjs vergleicht mit der Engine.
+// Werte wie js/nutrition-engine/knowledge.js (activityPal, sportPalSteps, palRange, lossShare/lossMax, gainShare/
+// gainMaxSurplus, proteinPoint/Floor/RefBmi/RefFromBmi, fatShare/Min/Max, fatMinPerKg, minKcal).
+export const ENGINE_MEAL = {
+  activityPal: { sitting: 1.4, light: 1.6, active: 1.8, very: 2.0 } as Record<string, number>,
+  sportPalSteps: [{ upTo: 0, add: 0 }, { upTo: 2, add: 0.1 }, { upTo: 4, add: 0.2 }, { upTo: 99, add: 0.3 }],
+  palRange: [1.4, 2.4], lossShare: 0.15, lossMax: 500, gainShare: 0.10, gainMaxSurplus: 300, minKcal: 1200,
+  proteinPoint: { gain: 1.8, keep: 1.6, lose: 2.0 } as Record<string, number>, proteinFloor: { adult: 0.8, from65: 1.0 },
+  proteinRefBmi: 25, proteinRefFromBmi: 30, fatShare: 0.25, fatShareMin: 0.20, fatShareMax: 0.35, fatMinPerKg: 0.5,
+};
+// Plausibilität des App-Tagesziels (technische Grenzen, keine medizinischen Werte): Abstand zur Serverschätzung
+// höchstens 30 % (Trainings-/Ruhetag ±10 %, Trainingstage laut Plan statt Bedarfsrechner, bestätigte Trend-Anpassung),
+// Eiweiß höchstens 3 g/kg, Fett 15–45 % der Energie, Makros stimmig (checkTargets 'calc').
+export const DAY_TARGET_LIMITS = { maxDeviation: 0.30, proteinMaxPerKg: 3, fatShareMin: 0.15, fatShareMax: 0.45 };
+
+type DayTarget = { kcal: number; protein: number; carbs: number; fat: number };
+/** Durchschnittliches Tagesziel nach der Ernährungsengine (ohne Trainings-/Ruhetag-Verschiebung). Profil ist geprüft. */
+export function engineMealTargets(p: Obj): { ok: true; targets: DayTarget } | { ok: false; code: string } {
+  const E = ENGINE_MEAL;
+  const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === "m" ? 5 : -161);
+  const base = E.activityPal[p.activity];
+  if (!(typeof base === "number")) return { ok: false, code: "INVALID_INPUT" };
+  const sessions = Number.isInteger(p.sessions) && p.sessions > 0 ? p.sessions : 0;
+  const step = E.sportPalSteps.find((x) => sessions <= x.upTo) || E.sportPalSteps[E.sportPalSteps.length - 1];
+  const pal = Math.min(E.palRange[1], Math.max(E.palRange[0], Math.round((base + step.add) * 10) / 10));
+  const tee = bmr * pal;
+  const delta = p.goal === "lose" ? -Math.min(E.lossShare * tee, E.lossMax) : p.goal === "gain" ? Math.min(E.gainShare * tee, E.gainMaxSurplus) : 0;
+  const kcal = roundTo10(tee + delta);
+  if (!(kcal > E.minKcal)) return { ok: false, code: "TARGET_TOO_LOW" };
+  const m = p.height / 100;
+  const refWeight = bmiOf(p) >= E.proteinRefFromBmi ? E.proteinRefBmi * m * m : p.weight;
+  const perKg = Math.max(E.proteinPoint[p.goal], p.age >= 65 ? E.proteinFloor.from65 : E.proteinFloor.adult);
+  const protein = Math.round(perKg * refWeight);
+  let fat = Math.round(Math.max((E.fatShare * kcal) / 9, E.fatMinPerKg * p.weight));
+  const fatMax = Math.floor((E.fatShareMax * kcal) / 9), fatMin = Math.ceil((E.fatShareMin * kcal) / 9);
+  if (fat > fatMax) fat = fatMax;
+  if (fat < fatMin) fat = Math.min(fatMin, fatMax);
+  const carbEnergy = kcal - 4 * protein - 9 * fat;
+  if (carbEnergy < 0) return { ok: false, code: "MACROS_INCONSISTENT" };
+  return { ok: true, targets: { kcal, protein, carbs: Math.round(carbEnergy / 4), fat } };
+}
+
+/** App-Tagesziel prüfen. null = plausibel; sonst Grund (Code). */
+export function dayTargetIssue(t: unknown, p: Obj, estimate: DayTarget): string | null {
+  if (!isObj(t)) return "missing";
+  const L = DAY_TARGET_LIMITS;
+  const v: DayTarget = { kcal: t.kcal, protein: t.protein, carbs: t.carbs, fat: t.fat };
+  for (const k of ["kcal", "protein", "carbs", "fat"] as const) if (typeof v[k] !== "number" || !Number.isFinite(v[k]) || v[k] < 0) return "invalid";
+  if (!checkTargets(v, "calc").ok) return "inconsistent";
+  if (!(v.kcal > ENGINE_MEAL.minKcal)) return "too_low";
+  if (Math.abs(v.kcal - estimate.kcal) > L.maxDeviation * estimate.kcal) return "deviation";
+  if (v.protein > L.proteinMaxPerKg * p.weight) return "protein";
+  const fs = (9 * v.fat) / v.kcal;
+  if (fs < L.fatShareMin || fs > L.fatShareMax) return "fat";
+  return null;
+}
+
 // ---------- Ernährungsplan: Prüfung vor dem KI-Aufruf (ab App 1.68) ----------
-// Der Server rechnet die Ziele selbst aus den geprüften Angaben (assessNutrition). Vom Client mitgeschickte
-// Zielwerte werden nicht verwendet. An die KI gehen nur Zielwerte und Planungswünsche, keine Körper- oder Gesundheitsdaten.
+// Sicherheitsprüfung über assessNutrition (geprüfte Angaben). Zielwerte: siehe oben (EIN Tagesziel). Das alte Feld
+// „targets“ der App wird nicht verwendet. An die KI gehen nur Zielwerte und Planungswünsche, keine Körper- oder Gesundheitsdaten.
 const MEAL_COUNTS = [3, 4, 5];
 const MEAL_ERRORS: Record<string, string> = {
   MISSING_SAFETY_INFO: "Für einen Ernährungsplan fehlen Angaben zu gesundheitlichen Besonderheiten oder sie wurden nicht bestätigt. Bitte bestätige deine Angaben.",
@@ -985,7 +1047,7 @@ const MEAL_ERRORS: Record<string, string> = {
   MACROS_INCONSISTENT: "Für deine Angaben lässt sich kein stimmiges automatisches Ziel berechnen.",
   BARIATRIC_EARLY: "In den ersten 4 Wochen nach der OP gilt der Kostaufbau deiner Klinik. Danach erstellt AZM einen Plan für dich.",
 };
-export type MealInput = { targets: { kcal: number; protein: number; carbs: number; fat: number }; diet: string; meals: number; effort: string; extra: string; smallPortions?: boolean };
+export type MealInput = { targets: { kcal: number; protein: number; carbs: number; fat: number }; targetSource: "app" | "server"; diet: string; meals: number; effort: string; extra: string; smallPortions?: boolean };
 export type MealValidation = { ok: true; input: MealInput } | { ok: false; status: number; code: string; error: string; details: NIssue[]; alternatives: string[] };
 
 export function validateMealRequest(body: unknown): MealValidation {
@@ -1020,7 +1082,14 @@ export function validateMealRequest(body: unknown): MealValidation {
     else extra = dataText(body.extra);
   }
   if (issues.length) return fail(400, "INVALID_INPUT", issues, [], "Die Angaben zum Ernährungsplan sind unvollständig oder ungültig.");
-  return { ok: true, input: { targets: a.targets, diet, meals, effort, extra, ...(a.bariatric ? { smallPortions: true } : {}) } };
+  // Schlauchmagen-Modus: immer die Serverziele je Phase (unverändert). Sonst das App-Tagesziel, wenn plausibel.
+  if (a.bariatric) return { ok: true, input: { targets: a.targets, targetSource: "server", diet, meals, effort, extra, smallPortions: true } };
+  const est = engineMealTargets(body.profile as Obj);
+  if (!est.ok) return fail(422, est.code, [{ field: "targets", code: "engine", message: MEAL_ERRORS[est.code] || "Kein stimmiges Ziel." }]);
+  const dt = isObj(body.dayTarget) ? body.dayTarget : null;
+  const useApp = !!dt && dayTargetIssue(dt, body.profile as Obj, est.targets) === null;
+  const targets = useApp && dt ? { kcal: Math.round(dt.kcal), protein: Math.round(dt.protein), carbs: Math.round(dt.carbs), fat: Math.round(dt.fat) } : est.targets;
+  return { ok: true, input: { targets, targetSource: useApp ? "app" : "server", diet, meals, effort, extra } };
 }
 
 export function buildMealPrompt(m: MealInput): string {
@@ -1384,7 +1453,9 @@ async function handle(req: Request): Promise<Response> {
     }
 
     reserved -= calls; committed = true;
-    return json(sim ? { ...(result as TObj), simulated: true } : result);
+    // Ernährungsplan: verwendetes Tagesziel mitsenden, damit die App es anzeigen kann (eine Zahl wie im Essen-Tab).
+    const used = mealInput ? { dayTarget: { ...mealInput.targets, source: mealInput.targetSource } } : {};
+    return json(sim ? { ...(result as TObj), ...used, simulated: true } : (mealInput && isObj(result) ? { ...result, ...used } : result));
   } catch (e) {
     // Öffentliche Meldungen ohne interne Details; Einzelheiten (ohne Schlüssel) nur ins Function-Log.
     console.error("generate-plan KI:", clean((e as Error)?.message ?? e));

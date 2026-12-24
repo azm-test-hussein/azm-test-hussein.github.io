@@ -4,6 +4,7 @@
 import * as S from './store.js';
 import { state, save, ex, dayKey } from './store.js';
 import * as BC from './boxing-core.js';
+import { artSvg } from './boxing-art.js';
 import * as I from './insights.js';
 import * as F from './nutrition.js';
 import * as SG from './safety-gate.js';
@@ -97,10 +98,21 @@ const toggleRow = (label, sub, on, fn, code) => h('button', { class: 'list-row',
   h('span', { class: 'grow left' }, h('div', {}, label), sub ? h('div', { class: 'small muted' }, sub) : null), h('span', { class: `cb ${on ? 'on' : ''}` }));
 const kindsText = (kinds) => Object.entries(kinds).map(([k, n]) => `${n}× ${BC.SOURCES[k]}`).join(', ');
 
+/** Eigenes Piktogramm zu einer Erklärung (js/boxing-art.js, statischer SVG-Text) oder null. @param {string} k @param {string} [cls] */
+function techArt(k, cls = '') {
+  const svg = artSvg(k);
+  if (!svg) return null;
+  const x = h('span', { class: `box-art ${cls}`.trim(), 'data-art': k, 'aria-hidden': 'true' });
+  x.innerHTML = svg;
+  return x;
+}
+
 /** Schläge erklärt: aufklappbare Liste. @param {(() => void)|null} back */
 function techView(back) {
-  const plain = (t) => h('details', { class: 'box-tech', 'data-tech': t.k }, h('summary', {}, h('span', { class: 'strong' }, t.name), h('span', { class: 'small muted' }, t.short)),
-    h('ol', {}, t.steps.map((x) => h('li', {}, x))), h('p', { class: 'small' }, h('span', { class: 'strong' }, 'Häufiger Fehler: '), t.miss));
+  const plain = (t) => h('details', { class: 'box-tech', 'data-tech': t.k },
+    h('summary', {}, techArt(t.k, 'sm'), h('span', { class: 'box-tech-t' }, h('span', { class: 'strong' }, t.name), h('span', { class: 'small muted' }, t.short))),
+    h('div', { class: 'box-tech-body' }, techArt(t.k, 'lg'), h('ol', {}, t.steps.map((x) => h('li', {}, x)))),
+    h('p', { class: 'small' }, h('span', { class: 'strong' }, 'Häufiger Fehler: '), t.miss));
   return h('div', { class: 'stack', 'data-code': 'BOX_TECH' },
     h('p', { class: 'small muted' }, '„Vorne“ und „hinten“ gelten für Rechts- und Linkshänder. Übe jeden Schlag erst langsam im Stand, dann mit Schritten.'),
     h('div', {}, BC.TECH.map(plain)),
@@ -313,7 +325,7 @@ export function view(o) {
       h('div', { class: 'box-k' }, pausedNow ? 'Angehalten' : resuming ? 'Gleich geht’s weiter' : p.k === 'round' ? `Runde ${p.n} von ${plan.rounds}` : p.k === 'rest' ? `Danach Runde ${next.n}` : p.k === 'warmup' ? 'Vor den Runden' : p.k === 'ready' ? 'Aufwärmen startet' : 'Zum Schluss'),
       h('h2', {}, p.title), time, h('div', { class: 'box-bar' }, bar), line,
       p.k === 'rest' ? h('div', { class: 'small' }, `Als Nächstes: ${next.title}`) : null,
-      tip ? h('div', { class: 'box-tip', 'data-code': 'BOX_TIP' }, h('span', { class: 'strong' }, `${tip.name}: `), tip.text) : null),
+      tip ? h('div', { class: 'box-tip', 'data-code': 'BOX_TIP' }, techArt(tip.k, 'tip'), h('span', {}, h('span', { class: 'strong' }, `${tip.name}: `), tip.text)) : null),
     gap && pausedNow ? h('p', { class: 'light-banner small', 'data-code': 'BOX_GAP' }, 'AZM war im Hintergrund. Die Uhr hat so lange gewartet.') : null,
     pausedNow ? h('button', { class: 'btn primary block big', 'data-action': 'box-resume', onclick: resume }, '▶ Weiter')
       : h('div', { class: 'box-ctl' },

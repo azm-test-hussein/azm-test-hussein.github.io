@@ -5,6 +5,7 @@ import { state, save, dayKey, history, workingSets } from './store.js';
 import * as F from './nutrition.js';
 import { h, openSheet, askNumber, lineChart, fmtDate } from './ui.js';
 import * as EXDB from './exercise-db.js';
+import { AZM_COACH_UI } from './n2-dev-config.js';
 
 let rerender = () => {};
 export const setRerender = (fn) => { rerender = fn; };
@@ -193,6 +194,8 @@ export function weekReviewCard({ compact = false } = {}) {
 
 /** Am Sonntag und Montag den Rückblick auf der Startseite zeigen (Montag: letzte Woche). */
 export function homeReview() {
+  // Mit Coach ersetzt durch den Wochenrückblick des Coaches (js/azm-coach-cards.js, einmal pro Woche, ohne Gewicht).
+  if (AZM_COACH_UI) return null;
   const wd = S.weekdayIndex();
   if (wd !== 6 && wd !== 0) return null;
   const keep = reviewOffset;

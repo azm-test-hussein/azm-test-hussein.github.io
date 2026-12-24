@@ -2,7 +2,8 @@
 // Free Exercise DB (github.com/yuhonas/free-exercise-db, Unlicense), die sich abwechseln.
 import { h, openSheet, closeSheet, toast } from './ui.js';
 import { save } from './store.js';
-import { byExactName } from './exercise-db.js';
+import { byExactName, byId } from './exercise-db.js';
+import { externalMediaFor } from './exercise-media.js';
 
 const BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/';
 // Eigene AZM-Animationen (anim/male|female/NN_0.jpg = Start, NN_1.jpg = Ende), je nach Geschlecht
@@ -10,6 +11,8 @@ let genderFn = () => 'male';
 export function setGenderFn(fn) { genderFn = fn; }
 const isAzm = (id) => typeof id === 'string' && id.startsWith('azm:');
 const IMG = (id, n) => isAzm(id) ? `anim/${genderFn() === 'female' ? 'female' : 'male'}/${id.slice(4)}_${n}.jpg` : `${BASE}exercises/${id}/${n}.jpg`;
+/** Bildadresse (Start = 0, Ende = 1) einer Animation, z. B. für Vorschaubilder. @param {string} id @param {0|1} [n] */
+export const demoSrc = (id, n = 0) => IMG(id, n);
 const AZM_RULES = [
   [/butterfly reverse|reverse butterfly|hintere schulter|reverse fly/, '23'],
   [/butterfly|pec.?deck/, '01'],
@@ -153,13 +156,21 @@ const RULES = [
   [/fahrrad|ergometer|bike/, 'Recumbent_Bike'],
 ];
 
+// Bild einer neuen Datenbank-Übung (js/exercise-media.js), roh – nie über DB2AZM auf eine Alt-Nummer umgeleitet.
+export const dbMedia = (exo) => externalMediaFor(typeof exo.exerciseId === 'string' && byId(exo.exerciseId) ? exo.exerciseId : (byExactName(exo.name) || {}).exerciseId);
+
 export function demoId(exo) {
   if (!exo) return null;
-  if (exo.demo !== undefined) return toAzm(exo.demo) || null; // '' = bewusst keine Animation
+  // '' = keine Animation. Aus der Datenbank gewählte Übungen bekamen '' („kein fremdes Bild“); haben sie inzwischen ein
+  // passendes Bild, wird es gezeigt – außer die Person hat es ausdrücklich abgeschaltet (demoOff).
+  if (exo.demo === '' && !exo.demoOff && typeof exo.exerciseId === 'string') return dbMedia(exo);
+  if (exo.demo !== undefined) return toAzm(exo.demo) || null;
   // P1: exakter Katalogname zuerst (Exercise Database 2.0). Behebt falsche Bilder per Namensregel (87→86, 89→43, 91→10,
   // 94→88). Übungen ohne eigenes Bild fallen auf die bisherigen Regeln zurück.
   const cat = byExactName(exo.name);
   if (cat && cat.media.mediaId) return cat.media.mediaId;
+  const ext = dbMedia(exo);
+  if (ext) return ext;
   if (/fahrrad.?crunch|bicycle crunch/i.test(exo.name)) return toAzm('Air_Bike');
   const own = azmId(exo.name);
   if (own) return own;
@@ -230,9 +241,9 @@ function showDemoNow(exo, rerender) {
   openSheet(exo.name, h('div', { class: 'stack' },
     id ? demoBox(id) : h('p', { class: 'muted' }, 'Für diese Übung ist noch keine Animation hinterlegt.'),
     id && !isAzm(id) && credit(),
-    exo.demo !== undefined && azmId(exo.name) ? h('button', { class: 'btn block', onclick: () => { delete exo.demo; save(); closeSheet(); rerender(); showDemo(exo, rerender); } }, 'AZM-Animation verwenden') : null,
+    exo.demo !== undefined && azmId(exo.name) ? h('button', { class: 'btn block', onclick: () => { delete exo.demo; delete exo.demoOff; save(); closeSheet(); rerender(); showDemo(exo, rerender); } }, 'AZM-Animation verwenden') : null,
     h('button', { class: 'btn block', onclick: () => { closeSheet(); pickDemo(exo, rerender); } }, id ? 'Andere Animation wählen' : 'Animation auswählen'),
-    id && h('button', { class: 'btn ghost block', onclick: () => { exo.demo = ''; save(); closeSheet(); rerender(); } }, 'Keine Animation anzeigen')));
+    id && h('button', { class: 'btn ghost block', onclick: () => { exo.demo = ''; exo.demoOff = true; save(); closeSheet(); rerender(); } }, 'Keine Animation anzeigen')));
 }
 
 let db = null;
@@ -258,7 +269,7 @@ export function pickDemo(exo, rerender) {
       const words = q.split(/\s+/).filter(Boolean);
       const hits = db.filter((x) => words.every((w) => `${x.name} ${x.eq} ${x.muscle}`.toLowerCase().includes(w))).slice(0, 40);
       list.replaceChildren(...(hits.length ? hits.map((x) => h('button', { class: 'list-row demo-pick', onclick: () => {
-        exo.demo = x.id; save(); close(); rerender(); toast('Animation gespeichert');
+        exo.demo = x.id; delete exo.demoOff; save(); close(); rerender(); toast('Animation gespeichert');
       } }, h('img', { src: IMG(x.id, 0), loading: 'lazy', alt: '' }), h('div', { class: 'grow left' }, h('div', {}, x.name), h('div', { class: 'muted small' }, x.eq))))
         : [h('p', { class: 'muted' }, 'Nichts gefunden. Versuch einen anderen Begriff.')]));
     };

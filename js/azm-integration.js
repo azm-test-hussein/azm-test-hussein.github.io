@@ -181,5 +181,5 @@ function stripValidated(r) {
 export function explanationForDisplay(decision, coachResult) {
   const binding = decision.engineText.join(' ');
   if (!coachResult || coachResult.used !== true) return { bindingText: binding, aiText: null, note: null };
-  return { bindingText: binding, aiText: coachResult.result.text, note: 'Zusätzlich von der KI formuliert. Verbindlich ist der Engine-Text.' };
+  return { bindingText: binding, aiText: coachResult.result.text, note: 'Zusätzlich von der KI formuliert. Verbindlich ist der Text von AZM.' };
 }

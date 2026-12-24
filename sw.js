@@ -1,5 +1,5 @@
-// AZM Release-Kandidat Service Worker jabby-v94 – ERZEUGT von scripts/build-sw-release.mjs, nicht von Hand ändern.
-// AKTIV als ./sw.js (scripts/release-activate.mjs, App 2.0-beta.19). Nicht von Hand ändern; Rollback nur mit neuer Version.
+// AZM Release-Kandidat Service Worker jabby-v95 – ERZEUGT von scripts/build-sw-release.mjs, nicht von Hand ändern.
+// AKTIV als ./sw.js (scripts/release-activate.mjs, App 2.0-beta.20). Nicht von Hand ändern; Rollback nur mit neuer Version.
 // Verhalten gegenüber sw.js (jabby-v72) – Details in audit/AZM_N2_SW_RELEASE.md:
 //  B1 Installation: Pflichtdateien (HTML, Manifest, CSS, JS) atomar per addAll; optionale Bilder/Schriften einzeln
 //     (ein fehlendes Bild bricht die Installation nicht mehr ab).
@@ -16,7 +16,7 @@
 //     notificationclick → vorhandenes App-Fenster fokussieren oder App öffnen (nur URLs innerhalb des Scopes).
 //     sw.js (v72) hat KEINEN push-Handler: Chrome zeigt dann eine Ersatzmeldung, Safari/iOS kündigt das Abo nach
 //     stummen Pushes. Ohne B9 funktionieren Erinnerungen/Buddy-Pushes auf iOS nicht zuverlässig.
-const VERSION = 'jabby-v94';
+const VERSION = 'jabby-v95';
 const REQUIRED = [
   './',
   'index.html',
@@ -24,11 +24,15 @@ const REQUIRED = [
   'css/app.css',
   'js/aiplan.js',
   'js/app.js',
+  'js/azm-coach-cards.js',
   'js/azm-coach-ui.js',
   'js/azm-coach/goals.js',
   'js/azm-coach/index.js',
   'js/azm-coach/progress.js',
   'js/azm-coach/recommend.js',
+  'js/azm-coach/stagnation.js',
+  'js/azm-coach/time-budget.js',
+  'js/azm-coach/week-review.js',
   'js/azm-coach/week.js',
   'js/azm-engine-ui.js',
   'js/azm-integration.js',
@@ -36,6 +40,7 @@ const REQUIRED = [
   'js/barcode.js',
   'js/beta-config.js',
   'js/beta-seed.js',
+  'js/boxing-art.js',
   'js/boxing-core.js',
   'js/boxing.js',
   'js/buddy.js',
@@ -45,8 +50,11 @@ const REQUIRED = [
   'js/demos.js',
   'js/engine-today.js',
   'js/exercise-db.js',
+  'js/exercise-media.js',
   'js/health-consistency.js',
+  'js/health-import.js',
   'js/insights.js',
+  'js/legal.js',
   'js/mealplan.js',
   'js/n1-dev-config.js',
   'js/n2-dev-config.js',

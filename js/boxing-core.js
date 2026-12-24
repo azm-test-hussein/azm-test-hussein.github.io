@@ -66,7 +66,7 @@ export function restTip(next) {
   if (!next || (next.src !== 'shadow' && next.src !== 'bag' && next.src !== 'pads')) return null;
   const list = techIn(next.lines);
   const t = list[(next.n - 1) % (list.length || 1)];
-  return t ? { name: t.name, text: t.steps[Math.floor((next.n - 1) / list.length) % t.steps.length] } : null;
+  return t ? { k: t.k, name: t.name, text: t.steps[Math.floor((next.n - 1) / list.length) % t.steps.length] } : null;
 }
 const MOVES = ['Kleine Schritte vor und zurück, Deckung oben', 'Seitlich gehen, Füße nie kreuzen', 'Oberkörper links und rechts ausweichen', 'Abrollen: in die Knie, unter dem Haken durch', 'Im Kreis bewegen, Richtung wechseln', 'Schritt zurück, Schritt vor, ein lockerer Jab'];
 const ROPE = ['Locker mit beiden Füßen springen', 'Im Wechsel links und rechts', 'Locker weiter, Schultern entspannt'];

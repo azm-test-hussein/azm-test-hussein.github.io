@@ -17,7 +17,7 @@ import { AZM_TEST_CATALOG, PLAN_SERVER_V1, AI_COACH_CLIENT } from './p7-dev-conf
 import { AZM_COACH_UI } from './n2-dev-config.js';
 
 export const TEST_BANNER = 'Testbetrieb · simulierter Katalog · keine Freigabe';
-export const LOCAL_LABEL = 'nur lokal, keine Serverautorität';
+export const LOCAL_LABEL = 'nur auf diesem Gerät gespeichert';
 const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const DAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 /** @type {Record<string, string>} */
@@ -69,7 +69,7 @@ const REASONS = {
   DECISION_ID_CONFLICT: 'Diese Entscheidung wurde bereits anders verwendet – bitte neu laden.',
   PROPOSAL_ALREADY_APPLIED: 'Bereits übernommen – es entsteht keine neue Planversion.',
   APPLY_RUNNING: 'Wird bereits übernommen …',
-  SERVER_AUTHORITY_UNAVAILABLE: `Nur lokal, keine Serverautorität – Änderungen sind gesperrt.`,
+  SERVER_AUTHORITY_UNAVAILABLE: 'Gerade keine Verbindung zu deinem Konto – Änderungen sind gesperrt.',
   NO_ACCOUNT: 'Nicht angemeldet – Änderungen sind gesperrt.',
   ACCOUNT_CHANGED: 'Das Konto wurde gewechselt – nichts übernommen.',
   PROPOSAL_INVALID: 'Vorschlag ungültig – nichts übernommen.',
@@ -80,7 +80,7 @@ const REASONS = {
   GOAL_POLICY_MISSING: 'Für dieses Ziel gibt es noch keine Planungsregeln.',
   REVIEW_REQUIRED_7_DAYS: 'Sieben Trainingstage werden nicht automatisch geplant.',
   INPUT_INVALID: 'Angaben unvollständig – bitte Tage, Minuten, Ort und Ziel wählen.',
-  EXCLUSIONS_UNRESOLVED: 'Mindestens ein Ausschluss lässt sich keiner Katalogübung zuordnen – die Engine plant erst nach deiner Zuordnung.',
+  EXCLUSIONS_UNRESOLVED: 'Mindestens ein Ausschluss lässt sich keiner Übung zuordnen – AZM plant erst nach deiner Zuordnung.',
   NO_FEASIBLE_ALTERNATIVE: 'Keine passende Alternative – nichts geändert.',
   SWAP_TIME_CONFLICT: 'Die Alternative passt nicht ins Zeitbudget – nichts geändert.',
   ALTERNATIVE_NO_LONGER_ELIGIBLE: 'Die Alternative ist nicht mehr zulässig – nichts geändert.',
@@ -98,7 +98,7 @@ const REASONS = {
   PLAN_EXERCISE_UNKNOWN: 'Der Plan enthält Übungen, die der Server nicht kennt – nichts gespeichert.',
   PLAN_SCHEMA_INVALID: 'Der Plan hat ein ungültiges Format – nichts gespeichert.',
   PLAN_VALUE_IMPLAUSIBLE: 'Der Plan enthält unplausible Werte – nichts gespeichert.',
-  AI_POLICY_BLOCKED: 'KI-Unterstützung ist noch nicht freigegeben – es gilt das Engine-Ergebnis.',
+  AI_POLICY_BLOCKED: 'KI-Unterstützung ist noch nicht freigegeben – es gilt der Vorschlag von AZM.',
   // C-175: Cardio-Modalitäten gegen den Katalog (Entwurf).
   CARDIO_MODALITY_UNKNOWN: 'Die Ausdauerform ist im Übungskatalog nicht vorhanden – nichts übernommen.',
   CARDIO_MODALITY_NOT_CARDIO: 'Die gewählte Übung ist keine Ausdauerform – nichts übernommen.',
@@ -107,7 +107,7 @@ const REASONS = {
   EXCLUSION_RESOLVED: 'Zuordnung gespeichert.',
 };
 /** @param {string} code */
-export const reasonText = (code) => REASONS[code] || `Nicht übernommen (Code ${code}).`;
+export const reasonText = (code) => REASONS[code] || 'Nicht übernommen. Bitte später noch einmal versuchen.';
 
 const kg = (/** @type {number} */ n) => String(n).replace('.', ',');
 const range = (/** @type {number[]} */ r) => (r && r.length === 2 ? (r[0] === r[1] ? String(r[0]) : `${r[0]}–${r[1]}`) : '–');
@@ -182,7 +182,7 @@ function previewSafety() {
   const n = !!notice();
   return { released: !n, profileConfirmed: !n, painOrWarning: n, excluded: false };
 }
-const modeLabel = () => (PLAN_SERVER_V1 ? 'Planversion vom Server (Serverautorität)' : AZM_TEST_CATALOG ? `Testbetrieb · ${LOCAL_LABEL}` : LOCAL_LABEL);
+const modeLabel = () => (PLAN_SERVER_V1 ? 'Dein Plan wird in deinem Konto gespeichert.' : AZM_TEST_CATALOG ? `Testbetrieb · ${LOCAL_LABEL}` : `Plan ${LOCAL_LABEL}`);
 
 /** Gate vor jeder Übernahme. Lokal ohne Server nur im Testbetrieb (gekennzeichnet). */
 async function applyGate() {
@@ -334,7 +334,7 @@ export function openResolveExclusion(name) {
     const input = h('input', { class: 'text-input', type: 'search', placeholder: 'Übung im Katalog suchen', 'data-f': 'search', oninput: (/** @type {Event} */ ev) => { q = /** @type {HTMLInputElement} */ (ev.target).value; draw(); } });
     draw();
     wrap.append(
-      h('p', { class: 'small' }, `„${name}“ hast du als ausgeschlossen markiert (Schmerzen bzw. „Darf ich nicht machen“). Die Engine findet diese Übung nicht im Katalog und plant deshalb nicht automatisch.`),
+      h('p', { class: 'small' }, `„${name}“ hast du als ausgeschlossen markiert (Schmerzen bzw. „Darf ich nicht machen“). AZM findet diese Übung nicht in der Übungsliste und plant deshalb nicht automatisch.`),
       h('p', { class: 'small muted' }, 'Welche Übung ist gemeint? Sie wird dann nie automatisch eingeplant.'),
       input, list,
       h('button', { class: 'btn block', 'data-action': 'azm-exclusion-none', onclick: () => {
@@ -397,7 +397,7 @@ function exclusionNote() {
   if (!n) return null;
   return h('div', { class: 'stack', 'data-code': 'AZM_EXCLUSIONS', 'data-excluded': x.exerciseIds.join(','), 'data-unresolved': String(x.unresolved.length) },
     h('p', { class: 'small muted' }, `Ausgeschlossen (👎 „Schmerzen“ / „Darf ich nicht machen“): ${n} Übung${n === 1 ? '' : 'en'} – werden nie automatisch eingeplant.`),
-    x.unresolved.length ? h('p', { class: 'small warn' }, `${x.unresolved.length === 1 ? 'Eine Übung lässt' : `${x.unresolved.length} Übungen lassen`} sich nicht zuordnen. Bis du sie zuordnest, plant die Engine nicht automatisch.`) : null,
+    x.unresolved.length ? h('p', { class: 'small warn' }, `${x.unresolved.length === 1 ? 'Eine Übung lässt' : `${x.unresolved.length} Übungen lassen`} sich nicht zuordnen. Bis du sie zuordnest, plant AZM nicht automatisch.`) : null,
     ...x.unresolved.map((name) => h('div', { class: 'list-row small', 'data-unresolved-name': name },
       h('span', { class: 'grow' }, name), h('button', { class: 'btn small', 'data-action': 'azm-exclusion-resolve', onclick: () => openResolveExclusion(name) }, 'Zuordnen'))),
     ...[...x.byUser, ...x.notInCatalog].map((name) => h('div', { class: 'list-row small', 'data-resolved-name': name },
@@ -503,7 +503,7 @@ function wizardCard() {
   return h('div', { class: 'card stack', 'data-code': 'AZM_WIZARD' },
     h('h2', {}, 'Intelligenter Plan'),
     AZM_TEST_CATALOG ? h('div', { class: 'light-banner small', 'data-code': 'AZM_TEST_BANNER' }, TEST_BANNER) : null,
-    h('p', { class: 'small muted' }, 'Ein paar kurze Fragen, dann erstellt die Engine deinen Plan. Ändern kannst du ihn später im Profil.'),
+    h('p', { class: 'small muted' }, 'Ein paar kurze Fragen, dann erstellt AZM deinen Plan. Ändern kannst du ihn später im Profil.'),
     h('button', { class: 'btn primary block', 'data-action': 'azm-wizard-start', disabled: U.busy, onclick: openPlanWizard }, 'Plan erstellen'),
     PLAN_SERVER_V1 ? h('button', { class: 'btn block', 'data-action': 'azm-reload', onclick: () => reloadFromServer(true) }, 'Neu laden') : null,
     msgEl('training'));
@@ -544,11 +544,11 @@ function planHead(st) {
   const p = st.plan;
   const last = st.history[st.history.length - 1];
   return h('div', { class: 'card stack', 'data-code': 'AZM_PLAN' },
-    h('div', { class: 'group-label' }, 'Aktueller Engine-Plan'),
+    h('div', { class: 'group-label' }, 'Dein aktueller Plan'),
     h('p', { 'data-code': 'AZM_PLAN_VERSION', 'data-version': String(st.planVersion) }, `Planversion ${st.planVersion} · ${p.sessions.length} Einheiten pro Woche`),
     p.phase === 'deload' ? h('p', { class: 'note small', 'data-code': 'AZM_PHASE' }, 'Entlastungswoche aktiv (7 Tage), danach Überprüfung.') : p.phase === 'reentry' ? h('p', { class: 'note small', 'data-code': 'AZM_PHASE' }, 'Wiedereinstieg aktiv: Lasten werden neu ermittelt.') : null,
     last ? h('p', { class: 'small muted' }, `Letzte Änderung: ${(last.kind === 'reentry' || last.kind === 'phase_end') && !p.phase && p.phaseEnded ? KIND_LABEL.phase_end : (KIND_LABEL[last.kind] || last.kind)}${last.local ? ` · ${LOCAL_LABEL}` : ''}`) : null,
-    h('p', { class: 'small muted' }, 'Sätze, Wiederholungen, Reserve (RIR), Pausen und Zeiten stammen aus der Engine. Nichts wird ohne deine Bestätigung geändert.'));
+    h('p', { class: 'small muted' }, 'Sätze, Wiederholungen, Reserve (RIR), Pausen und Zeiten berechnet AZM. Nichts wird ohne deine Bestätigung geändert.'));
 }
 /** @type {Record<string, string>} */
 const KIND_LABEL = { generate: 'Plan erstellt', swap: 'Übung getauscht', deload: 'Entlastung', reentry: 'Wiedereinstieg', cardio: 'Ausdauer', progression: 'Laststeigerung', frequency: 'Trainingstage', phase_end: 'Zurück zum regulären Plan' };
@@ -591,7 +591,7 @@ function openGenerate(pv, withCardio = null) {
     h('div', {}, plan.sessions.map((/** @type {any} */ s) => h('div', { class: 'list-row small' },
       h('span', { class: 'grow' }, `${s.weekday === null ? '' : DAYS[s.weekday] + ' · '}${TYPE_LABEL[s.type] || s.type}`), h('span', {}, `${s.exercises.length} Übungen · ca. ${s.timeline.minutes.typical} Min`)))),
     withCardio ? h('p', { class: 'small', 'data-code': 'AZM_WIZARD_CARDIO' }, /** @type {any} */ (withCardio).preference === 'none' ? 'Ausdauer: kein Cardio.' : `Ausdauer: ${/** @type {any} */ (withCardio).mainMinutes} Min ${/** @type {any} */ (withCardio).intent === 'easy' ? 'locker' : 'moderat'} an Trainingstagen, nach dem Krafttraining.`) : null,
-    h('p', { class: 'small muted' }, `Planversion ${st.planVersion} → ${st.planVersion + 1}. ${PLAN_SERVER_V1 ? 'Wird auf dem Server gespeichert.' : `${LOCAL_LABEL}.`}`),
+    h('p', { class: 'small muted' }, `Planversion ${st.planVersion} → ${st.planVersion + 1}. ${PLAN_SERVER_V1 ? 'Wird in deinem Konto gespeichert.' : 'Wird nur auf diesem Gerät gespeichert.'}`),
     h('button', { class: 'btn primary block', 'data-action': 'azm-generate-accept', onclick: () => { close(); applyChange('generate', plan, decisionId, 'training').then((r) => { if (r && r.applied && withCardio) applyWizardCardio(withCardio); }); } }, 'Plan übernehmen'),
     h('button', { class: 'btn block', 'data-action': 'azm-generate-reject', onclick: () => { close(); setMsg('training', 'block', reasonText('REJECTED_BY_USER'), 'REJECTED_BY_USER'); U.rerender(); } }, 'Abbrechen')));
 }
@@ -617,9 +617,9 @@ function coachAdapter() {
 }
 /** @param {any} alt @param {string} kind */
 function coachNote(alt, kind) {
-  if (alt.source === 'ai_selected') return kind === 'simulated' ? 'Vom simulierten KI-Coach (Testbetrieb) aus den Engine-Alternativen gewählt – die Engine hat neu berechnet.' : 'Vom KI-Coach aus den Engine-Alternativen gewählt – die Engine hat neu berechnet.';
-  if (!kind) return 'Vorschlag der Engine (KI-Coach aus).';
-  return 'KI nicht verwendet – Vorschlag der Engine.';
+  if (alt.source === 'ai_selected') return kind === 'simulated' ? 'Vom simulierten KI-Coach (Testbetrieb) aus den Vorschlägen von AZM gewählt – AZM hat neu berechnet.' : 'Vom KI-Coach aus den Vorschlägen von AZM gewählt – AZM hat neu berechnet.';
+  if (!kind) return 'Vorschlag von AZM (KI-Coach aus).';
+  return 'KI nicht verwendet – Vorschlag von AZM.';
 }
 /** @param {string} label @param {any} a @param {any} b */
 const diffRow = (label, a, b) => h('div', { class: 'list-row' }, h('span', { class: 'grow' }, label), h('span', { class: a === b ? 'muted' : '' }, a === b ? `${a} (gleich)` : `${a} → ${b}`));
@@ -1072,9 +1072,9 @@ function adaptCard(st) {
       plan.phase === 'deload' ? h('div', { class: 'stack' },
         h('p', { class: 'small', 'data-code': 'AZM_DELOAD_ACTIVE' }, `Entlastung ist aktiv${since !== null ? ` (seit ${since} Tag${since === 1 ? '' : 'en'})` : ''}. Nach 7 Tagen steht eine Überprüfung an.`),
         h('button', { class: 'btn block', 'data-action': 'azm-deload-end-open', disabled: U.busy, onclick: () => openEndPhase('deload') }, 'Entlastung beenden'))
-        : dl && dl.ok ? h('p', { 'data-code': 'AZM_DELOAD_OFFER' }, `Vorschlag der Engine: 7 Tage leichter · Arbeitssätze pro Woche ${dl.weeklySets.before} → ${dl.weeklySets.after}`, h('br'),
+        : dl && dl.ok ? h('p', { 'data-code': 'AZM_DELOAD_OFFER' }, `Vorschlag von AZM: 7 Tage leichter · Arbeitssätze pro Woche ${dl.weeklySets.before} → ${dl.weeklySets.after}`, h('br'),
           h('span', { class: 'small muted' }, 'Grund: an mehreren Tagen Leistungsrückgang und ungewöhnliche Ermüdung nach der Einheit gemeldet.'))
-          : h('p', { class: 'small muted', 'data-code': 'AZM_DELOAD_NONE', 'data-reason': noneCode }, plan.phase ? 'Während einer reduzierten Phase gibt es keinen weiteren Entlastungsvorschlag.' : (DELOAD_CODE[noneCode] || `Kein Vorschlag (${noneCode}).`)),
+          : h('p', { class: 'small muted', 'data-code': 'AZM_DELOAD_NONE', 'data-reason': noneCode }, plan.phase ? 'Während einer reduzierten Phase gibt es keinen weiteren Entlastungsvorschlag.' : (DELOAD_CODE[noneCode] || 'Gerade kein Vorschlag.')),
       dl && dl.ok ? h('button', { class: 'btn block', 'data-action': 'azm-deload-open', disabled: U.busy, onclick: () => openAdapt('deload', dl, cand) }, 'Vorschlag ansehen') : null),
     h('div', { 'data-adapt': 'reentry' },
       h('h3', {}, 'Wiedereinstieg'),
@@ -1181,7 +1181,7 @@ function postCheckinCard() {
   if (!open.length && !m) return null;
   return h('div', { class: 'card stack', 'data-code': 'AZM_POST_CHECKIN' },
     h('div', { class: 'group-label' }, 'Nach dem Training'),
-    open.length ? h('p', { class: 'small muted' }, 'Freiwillig, bis 24 Stunden nach dem Ende. Hilft der Engine zu erkennen, ob eine leichtere Woche sinnvoll ist. Automatisch geändert wird nichts.') : null,
+    open.length ? h('p', { class: 'small muted' }, 'Freiwillig, bis 24 Stunden nach dem Ende. Hilft AZM zu erkennen, ob eine leichtere Woche sinnvoll ist. Automatisch geändert wird nichts.') : null,
     open.map((s) => h('div', { class: 'list-row small', 'data-post-session': s.sessionId },
       h('span', { class: 'grow' }, s.label),
       h('button', { class: 'btn small', 'data-action': 'azm-post-open', onclick: () => openPostCheckin(s) }, 'Kurz einschätzen'))),
@@ -1487,7 +1487,7 @@ function progressSection() {
   const st = eng();
   const card = h('div', { class: 'card stack', 'data-code': 'AZM_PROGRESSION' }, h('h2', {}, 'Steigerungen'),
     AZM_TEST_CATALOG ? h('div', { class: 'light-banner small' }, TEST_BANNER) : null);
-  if (!st.plan || !st.plan.ok) { card.append(h('p', { class: 'muted small' }, 'Noch kein Engine-Plan – erstelle ihn im Tab Training unter „Intelligenter Plan“.')); return card; }
+  if (!st.plan || !st.plan.ok) { card.append(h('p', { class: 'muted small' }, 'Noch kein Intelligenter Plan – erstelle ihn im Tab Training unter „Intelligenter Plan“.')); return card; }
   const list = tracked(st.plan);
   if (!list.length) { card.append(h('p', { class: 'muted small', 'data-code': 'AZM_PROG_EMPTY' }, 'Noch keine erfassten Einheiten. Erfasse Sätze im Tab Training mit „Einheit erfassen“.')); }
   const ad = coachAdapter();
@@ -1510,7 +1510,7 @@ function progressSection() {
       accepted(e, dec) ? h('p', { class: 'ok small', 'data-code': 'AZM_PROG_ACCEPTED' }, `✓ Übernommen: ${kg(dec.proposal.nextLoad)} ${dec.proposal.unit} für die nächste Einheit (Planversion ${st.planVersion}).`)
         : dec.decision === 'PROPOSE_LOAD_INCREASE' ? h('button', { class: 'btn primary block', 'data-action': 'azm-prog-open', disabled: U.busy, onclick: () => openProg(e, proto, dec) }, 'Vorschlag ansehen') : null));
   }
-  card.append(h('p', { class: 'small muted' }, 'Die Engine entscheidet; eine Steigerung gilt erst nach deiner Bestätigung. Die Historie bleibt unverändert.'));
+  card.append(h('p', { class: 'small muted' }, 'AZM schlägt vor; eine Steigerung gilt erst nach deiner Bestätigung. Die Historie bleibt unverändert.'));
   const m = msgEl('progress'); if (m) card.append(m);
   return card;
 }
@@ -1522,7 +1522,7 @@ async function explain(key, dec) {
   try {
     const r = /** @type {any} */ (await TE.coachExplain(ad, { decision: dec.decision, codes: dec.codes, numbers: dec.proposal ? [dec.proposal.currentLoad, dec.proposal.nextLoad] : [], engineText: dec.explanation }, binding()));
     U.coach[key] = r.source === 'ai_phrased' ? { used: true, result: { text: r.text } } : { used: false, code: r.ai && r.ai.code };
-    if (r.source !== 'ai_phrased') setMsg('progress', 'block', 'KI-Coach nicht verfügbar – es gilt der Engine-Text.', r.ai && r.ai.code);
+    if (r.source !== 'ai_phrased') setMsg('progress', 'block', 'KI-Coach nicht verfügbar – es gilt der Text von AZM.', r.ai && r.ai.code);
   } catch (e) { console.error(e); } finally { U.busy = false; U.rerender(); }
 }
 /**

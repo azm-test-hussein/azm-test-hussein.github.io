@@ -297,3 +297,87 @@ export function equivalentFoodIds(ids, db) {
   }
   return [...out].sort();
 }
+
+// ───────────────────────── Lebensmittelsuche ohne KI (Essen-Tab, AZM 2.0.4) ─────────────────────────
+/**
+ * Suchtext vereinheitlichen: klein, ohne Akzente; Umlaute in zwei Formen (ä → a und ä → ae), damit „Kase“, „Kaese“
+ * und „Käse“ gleich gefunden werden. @param {string} s @returns {string[]} [gefaltet, ausgeschrieben]
+ */
+export function searchForms(s) {
+  const low = String(s || '').toLowerCase().replace(/ß/g, 'ss');
+  const plain = (/** @type {string} */ x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim();
+  return [plain(low), plain(low.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue'))];
+}
+
+/** Freigegebene Lebensmittel für die Suche (ohne Dubletten anderer Quellen), einmal berechnet. */
+let SEARCHABLE = /** @type {any[]|null} */ (null);
+export function searchableFoods() {
+  if (!SEARCHABLE) SEARCHABLE = dedupeOverlaps(usableFoods(FOOD_RECORDS).foods).map((f) => ({ food: f, forms: searchForms(f.name_de) }));
+  return SEARCHABLE.map((x) => x.food);
+}
+
+/**
+ * Lebensmittel nach Namen suchen. Jedes Wort der Suche muss vorkommen (Groß-/Kleinschreibung und Umlaute egal).
+ * Reihenfolge: Favoriten, dann zuletzt gegessen, dann Treffer am Wortanfang, dann kürzere Namen.
+ * Leere Suche: nur Favoriten und zuletzt gegessene Lebensmittel.
+ * @param {string} query @param {{ favoriteIds?: string[], recentIds?: string[], limit?: number }} [o]
+ * @returns {any[]} Lebensmittel-Datensätze
+ */
+export function searchFoods(query, o = {}) {
+  searchableFoods();
+  const fav = o.favoriteIds || [];
+  const rec = o.recentIds || [];
+  const limit = o.limit || 50;
+  const [qf, qe] = searchForms(query);
+  const rank = (/** @type {string} */ id) => (fav.includes(id) ? 0 : rec.includes(id) ? 1 : 2);
+  const list = /** @type {any[]} */ (SEARCHABLE);
+  if (!qf) {
+    const known = list.filter((x) => rank(x.food.id) < 2);
+    known.sort((a, b) => rank(a.food.id) - rank(b.food.id) || (rec.includes(a.food.id) ? rec.indexOf(a.food.id) : 999) - (rec.includes(b.food.id) ? rec.indexOf(b.food.id) : 999));
+    return known.slice(0, limit).map((x) => x.food);
+  }
+  const words = [qf.split(' '), qe.split(' ')];
+  const hits = [];
+  for (const x of list) {
+    const ok = words.some((ws) => ws.every((w) => x.forms.some((/** @type {string} */ n) => n.includes(w))));
+    if (!ok) continue;
+    // 0 = ganzes Wort, 1 = Wortanfang oder Wortende (deutsche Komposita: „Bergkäse“, „Hühnerei“), 2 = irgendwo im Wort.
+    const parts = x.forms.flatMap((/** @type {string} */ n) => n.split(' '));
+    const level = (/** @type {string} */ w) => (parts.includes(w) ? 0 : parts.some((/** @type {string} */ p) => p.startsWith(w) || p.endsWith(w)) ? 1 : 2);
+    const start = Math.min(level(qf.split(' ')[0]), level(qe.split(' ')[0]));
+    hits.push({ x, start });
+  }
+  hits.sort((a, b) => rank(a.x.food.id) - rank(b.x.food.id) || a.start - b.start || a.x.food.name_de.length - b.x.food.name_de.length || (a.x.food.name_de < b.x.food.name_de ? -1 : 1));
+  return hits.slice(0, limit).map((h) => h.x.food);
+}
+
+/**
+ * Portionsschritte aus dem Datensatz (portion.minG/maxG/stepG). Vorschläge: kleine, mittlere, große Portion.
+ * @param {any} food @returns {{ min: number, max: number, step: number, start: number, chips: number[] }}
+ */
+export function portionSteps(food) {
+  const p = isObj(food && food.portion) ? food.portion : {};
+  const step = isNum(p.stepG) && p.stepG > 0 ? p.stepG : 10;
+  const min = isNum(p.minG) && p.minG > 0 ? p.minG : step;
+  const max = isNum(p.maxG) && p.maxG >= min ? p.maxG : Math.max(min, 300);
+  const mid = Math.max(min, Math.min(max, Math.round((min + max) / 2 / step) * step));
+  return { min, max, step, start: mid, chips: [...new Set([min, mid, max])] };
+}
+
+/**
+ * Bestandteil fürs Essens-Tagebuch (gleiche Form wie Foto/Barcode): Nährwerte aus der Datenbank für die Menge.
+ * Mikronährstoffe in den Einheiten des Tagebuchs (g, mg, µg). @param {any} food @param {number} grams
+ */
+export function foodLogItem(food, grams) {
+  const n = nutrientsFor(food, grams);
+  const v = (/** @type {string} */ k) => (isNum(n[k]) ? /** @type {number} */ (n[k]) : 0);
+  const per100 = { kcal: food.per100g.kcal, protein: food.per100g.protein || 0, carbs: food.per100g.carbs || 0, fat: food.per100g.fat || 0 };
+  const item = { name: food.name_de, grams, kcal: v('kcal'), protein: v('protein'), carbs: v('carbs'), fat: v('fat'), per100 };
+  /** @type {Record<string, number>} */
+  const micros = {};
+  const map = [['fiber', 'fiber'], ['sugar', 'sugar'], ['calcium', 'calcium_mg'], ['iron', 'iron_mg'], ['magnesium', 'magnesium_mg'], ['potassium', 'potassium_mg'], ['vitD', 'vitD_ug'], ['b12', 'vitB12_ug']];
+  for (const [to, from] of map) if (isNum(n[from])) micros[to] = /** @type {number} */ (n[from]);
+  const salt = saltFromSodium(n.sodium_mg);
+  if (salt !== null) micros.salt = salt;
+  return { item, micros };
+}
