@@ -1,5 +1,5 @@
-// AZM Release-Kandidat Service Worker jabby-v91 – ERZEUGT von scripts/build-sw-release.mjs, nicht von Hand ändern.
-// AKTIV als ./sw.js (scripts/release-activate.mjs, App 2.0-beta.17). Nicht von Hand ändern; Rollback nur mit neuer Version.
+// AZM Release-Kandidat Service Worker jabby-v93 – ERZEUGT von scripts/build-sw-release.mjs, nicht von Hand ändern.
+// AKTIV als ./sw.js (scripts/release-activate.mjs, App 2.0-beta.18). Nicht von Hand ändern; Rollback nur mit neuer Version.
 // Verhalten gegenüber sw.js (jabby-v72) – Details in audit/AZM_N2_SW_RELEASE.md:
 //  B1 Installation: Pflichtdateien (HTML, Manifest, CSS, JS) atomar per addAll; optionale Bilder/Schriften einzeln
 //     (ein fehlendes Bild bricht die Installation nicht mehr ab).
@@ -16,7 +16,7 @@
 //     notificationclick → vorhandenes App-Fenster fokussieren oder App öffnen (nur URLs innerhalb des Scopes).
 //     sw.js (v72) hat KEINEN push-Handler: Chrome zeigt dann eine Ersatzmeldung, Safari/iOS kündigt das Abo nach
 //     stummen Pushes. Ohne B9 funktionieren Erinnerungen/Buddy-Pushes auf iOS nicht zuverlässig.
-const VERSION = 'jabby-v91';
+const VERSION = 'jabby-v93';
 const REQUIRED = [
   './',
   'index.html',
@@ -36,6 +36,8 @@ const REQUIRED = [
   'js/barcode.js',
   'js/beta-config.js',
   'js/beta-seed.js',
+  'js/boxing-core.js',
+  'js/boxing.js',
   'js/buddy.js',
   'js/catalog.js',
   'js/cloud.js',

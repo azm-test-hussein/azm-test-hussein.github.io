@@ -117,7 +117,8 @@ let audioCtx;
 export function unlockAudio() {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    // iOS meldet nach Anruf/Sperren „interrupted“ statt „suspended“.
+    if (audioCtx.state !== 'running') { const p = audioCtx.resume(); if (p && p.catch) p.catch(() => {}); }
   } catch (e) { /* ignorieren */ }
 }
 export function signal() {
@@ -153,23 +154,29 @@ export function tick(last = false) {
   } catch (e) { /* ignorieren */ }
 }
 
-// Ringglocke wie beim Boxkampf: drei schnelle metallische Schläge
-export function boxingBell() {
+// Ringglocke wie beim Boxkampf: drei schnelle metallische Schläge. Fürs Boxtraining: strikes (1 = Rundenstart) und loud
+// (mehr Anteile um 2–5 kHz und stärkere Verdichtung, damit man sie neben dem Sandsack hört).
+export function boxingBell({ strikes = 3, loud = false } = {}) {
   if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 400]);
   try {
     unlockAudio();
     const t0 = audioCtx.currentTime + 0.02;
-    const master = audioCtx.createGain(); master.gain.value = 0.55;
+    const master = audioCtx.createGain(); master.gain.value = loud ? 1.2 : 0.55;
     const comp = audioCtx.createDynamicsCompressor ? audioCtx.createDynamicsCompressor() : null;
-    if (comp) master.connect(comp).connect(audioCtx.destination); else master.connect(audioCtx.destination);
+    if (loud) {
+      // Höhen anheben (Ohr am empfindlichsten) und weich begrenzen: deutlich lauter, ohne über Vollaussteuerung zu gehen.
+      const hs = audioCtx.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 1800; hs.gain.value = 6;
+      const lim = audioCtx.createWaveShaper(); lim.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 3) * 0.74); lim.oversample = '2x';
+      master.connect(hs).connect(lim).connect(audioCtx.destination);
+    } else if (comp) master.connect(comp).connect(audioCtx.destination); else master.connect(audioCtx.destination);
     const base = 740;
     const partials = [[1, 1, 2.2], [2.32, 0.55, 1.6], [4.25, 0.35, 1.1], [5.4, 0.25, 0.8], [6.8, 0.15, 0.5], [0.5, 0.2, 1.8]];
-    [0, 0.32, 0.64].forEach((d, k) => {
+    [0, 0.32, 0.64].slice(0, strikes).forEach((d, k) => {
       const ts = t0 + d;
-      const len = k === 2 ? 1 : 0.6; // letzter Schlag klingt länger nach
+      const len = k === strikes - 1 ? 1 : 0.6; // letzter Schlag klingt länger nach
       for (const [ratio, amp, dec] of partials) {
         const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
-        o.type = 'sine'; o.frequency.value = base * ratio * (1 + (Math.random() - 0.5) * 0.004);
+        o.type = loud ? 'triangle' : 'sine'; o.frequency.value = base * ratio * (1 + (Math.random() - 0.5) * 0.004);
         g.gain.setValueAtTime(0.0001, ts);
         g.gain.exponentialRampToValueAtTime(amp, ts + 0.004);
         g.gain.exponentialRampToValueAtTime(0.0001, ts + dec * len * 1.3);
@@ -184,6 +191,36 @@ export function boxingBell() {
       src.connect(hp).connect(ng).connect(master); src.start(ts);
     });
   } catch (e) { /* ignorieren */ }
+}
+
+/** Doppelter Holzschlag: noch 10 Sekunden in der Runde. */
+export function clapper() {
+  try {
+    unlockAudio();
+    const t0 = audioCtx.currentTime + 0.01;
+    [0, 0.18].forEach((d) => {
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = 'square'; o.frequency.setValueAtTime(1900, t0 + d); o.frequency.exponentialRampToValueAtTime(1100, t0 + d + 0.07);
+      g.gain.setValueAtTime(0.0001, t0 + d);
+      g.gain.exponentialRampToValueAtTime(0.7, t0 + d + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.09);
+      o.connect(g).connect(audioCtx.destination); o.start(t0 + d); o.stop(t0 + d + 0.1);
+    });
+  } catch (e) { /* ignorieren */ }
+}
+/** Safari: 'playback' lässt Töne auch bei Stummschalter durch (hält dafür Musik anderer Apps an); 'auto' = Standard. */
+export function audioMode(type) { try { const a = /** @type {any} */ (navigator).audioSession; if (a) a.type = type; } catch (e) { /* nicht unterstützt */ } }
+/** Ansage auf Deutsch (Gerätestimme); neue Ansage ersetzt die alte. Leerer Text beim Antippen schaltet iOS die Stimme frei. */
+export function say(text) {
+  try {
+    const sy = window.speechSynthesis; if (!sy) return;
+    sy.cancel();
+    if (text === null) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE'; u.rate = 1.1; u.volume = text ? 1 : 0;
+    const v = sy.getVoices().find((x) => /^de/i.test(x.lang)); if (v) u.voice = v;
+    sy.speak(u);
+  } catch (e) { /* nicht unterstützt */ }
 }
 
 // ---------- Bildschirm anlassen ----------

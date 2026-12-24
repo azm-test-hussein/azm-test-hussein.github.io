@@ -9,6 +9,7 @@ import * as C from './cloud.js';
 import * as SG from './safety-gate.js';
 import * as TE from './training-engine/index.js';
 import * as EXDB from './exercise-db.js';
+import { holds as boxHolds } from './boxing.js';
 import * as AI from './aiplan.js';
 import { simulatedDb } from './p6-preview/sim-catalog.js';
 import { createIntegration, emptyEngineState, explanationForDisplay } from './azm-integration.js';
@@ -1226,17 +1227,19 @@ function savePostCheckin(/** @type {{ sessionId: string, endedAt: string }} */ s
  * Beta-Wunsch Hussein (15.12.): „Wie war die Einheit?“ ploppt direkt nach „Speichern und beenden“ auf, eine Frage nach der
  * anderen, jederzeit überspringbar. Danach (oder beim Überspringen) then(). Ohne beendete Einheit sofort then().
  * „Beeinträchtigt das Training?“ und „Wo spürst du es?“ nur nach „ja, ungewöhnlich müde“.
- * @param {any} done beendete App-Session @param {() => void} then
+ * o.rpe: Anstrengung wurde schon erfasst (Boxtraining) → nicht noch einmal fragen.
+ * @param {any} done beendete App-Session @param {() => void} then @param {{ rpe?: number|null }} [o]
  */
-export function postCheckinSteps(done, then) {
+export function postCheckinSteps(done, then, o = {}) {
   if (!done || !done.id || typeof done.end !== 'number' || !Array.isArray(done.entries) || !done.entries.length) { then(); return; }
   const sess = { sessionId: `app-${done.id}`, endedAt: new Date(done.end).toISOString() };
   if (eng().checkins.some((/** @type {any} */ c) => c && c.phase === 'post' && c.sessionId === sess.sessionId)) { then(); return; }
   /** @type {any[]} */
-  const steps = [...POST_FIELDS, ['sessionRpe', 'Wie anstrengend war die ganze Einheit? (0 = sehr leicht, 10 = maximal)', Array.from({ length: 11 }, (_, i) => [String(i), String(i)])]];
+  const known = Number.isInteger(o.rpe);
+  const steps = [...POST_FIELDS, ...(known ? [] : [['sessionRpe', 'Wie anstrengend war die ganze Einheit? (0 = sehr leicht, 10 = maximal)', Array.from({ length: 11 }, (_, i) => [String(i), String(i)])]])];
   /** @type {Record<string, any>} */
   const val = {};
-  let rpe = '';
+  let rpe = known ? String(o.rpe) : '';
   let i = 0;
   let finished = false;
   const visible = () => steps.filter(([k]) => (k !== 'affectsTraining' && k !== 'scope') || val.recoveryConcern === 'unusual_fatigue');
@@ -1549,7 +1552,8 @@ export function askProgressions(sess, then) {
       for (const o of tracked(st.plan)) {
         if (!ids.has(o.e.exerciseId)) continue;
         const dec = /** @type {any} */ (TE.recommendProgression(progCtx(st, o.proto), db()));
-        if (dec.decision === 'PROPOSE_LOAD_INCREASE' && dec.proposal && !accepted(o.e, dec)) list.push({ ...o, dec });
+        // Schultern/Arme frisch vom Boxen belastet: heute nicht nach einer Steigerung fragen (der Vorschlag bleibt bestehen).
+        if (dec.decision === 'PROPOSE_LOAD_INCREASE' && dec.proposal && !accepted(o.e, dec) && !boxHolds({ name: o.e.name, type: 'weight', exerciseId: String(o.e.exerciseId).replace(/^sim\./, '') })) list.push({ ...o, dec });
       }
     }
   } catch (e) { console.error(e); list = []; }

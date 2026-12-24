@@ -19,6 +19,9 @@ export const setRerender = (fn) => { rerender = fn; if (NUI) NUI.init({ rerender
  * (js/nutrition-engine-ui.js model()); der Bedarfsrechner ist nur Eingabemaske. Ohne Schalter (älterer Entwicklungsstand,
  * nur Tests) bleibt der bisherige Bedarfsrechner aus js/nutrition-rules.js.
  */
+/** Karte „Verbrauch“ des Tages (Boxtraining), von app.js gesetzt. @type {((k: string) => HTMLElement|null)|null} */
+let activityCard = null;
+export const setActivityCard = (fn) => { activityCard = fn; };
 export const engineOn = () => NUTRITION_ENGINE_UI === true;
 // Das Modell-Modul (zieht die Trainingsengine nach) wird nur mit Schalter geladen – sofort beim Start, damit Essen-Tab,
 // Startseite (mealHint) und Bedarfsrechner es haben. Ohne Schalter wird es nie angefordert.
@@ -693,6 +696,7 @@ export function renderFood() {
         h('div', { class: 'bar' }, h('div', { class: `fill ${key} ${over ? 'over' : ''}`, style: `width:${pct}%` })));
     })));
 
+  page.append((activityCard && activityCard(k)) || '');
   page.append(M.foodCard(k));
   page.append(waterCard(k));
   page.append(microCard(k, entries));

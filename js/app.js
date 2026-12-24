@@ -15,6 +15,7 @@ import * as B from './buddy.js';
 import * as M from './mealplan.js';
 import * as I from './insights.js';
 import * as CO from './coach.js';
+import * as BX from './boxing.js';
 import * as SG from './safety-gate.js';
 import * as SCU from './safety-check-ui.js';
 import * as SPU from './safety-profile-ui.js';
@@ -25,7 +26,7 @@ import {
   toast, signal, tick, boxingBell, unlockAudio, keepAwake, lineChart, ring, confetti, guarded,
 } from './ui.js';
 
-const VERSION = '2.0-beta.17';
+const VERSION = '2.0-beta.18';
 const view = document.getElementById('view');
 const TIMES = { morning: 'Morgens', meal: 'Nach einer Mahlzeit', evening: 'Abends', pre: 'Vor dem Training', intra: 'Während des Trainings', post: 'Nach dem Training' };
 const DAYSOPT = { daily: 'Täglich', training: 'Nur Trainingstage', rest: 'Nur Ruhetage', alt: 'Jeden 2. Tag' };
@@ -213,7 +214,8 @@ function azmAfterSession(done) {
   const run = (/** @type {any} */ m) => {
     try { m.onSessionFinished(done); } catch (e) { console.error(e); }
     go('#/');
-    try { m.postCheckinSteps(done, () => showSummary(done)); } catch (e) { console.error(e); showSummary(done); }
+    const box = BX.boxEntry(done); // Anstrengung wurde beim Boxen schon gefragt → nicht doppelt
+    try { m.postCheckinSteps(done, () => showSummary(done), { rpe: box ? box.box.effort : null }); } catch (e) { console.error(e); showSummary(done); }
   };
   if (azmUi) return run(azmUi);
   import('./azm-engine-ui.js').then((m) => { if (!azmUi) { azmUi = m; m.init({ rerender: () => render() }); } run(m); render(); }).catch(() => showSummary(done));
@@ -439,7 +441,7 @@ function renderHome() {
   if (todayExtras.length && !state.active && !homeNotice) {
     page.append(h('div', { class: 'card stack' }, h('div', { class: 'muted small' }, 'Heute extra eingeplant'),
       todayExtras.map((x) => h('button', { class: 'btn block left', onclick: fresh(() => startExtra(new Date(), x)) },
-        h('span', { class: 'grow' }, x.t === 'cardio' ? '🏃 Cardio' : `➕ ${S.extraName(x)}`), h('span', {}, 'Start ›')))));
+        h('span', { class: 'grow' }, extraLabel(x)), h('span', {}, 'Start ›')))));
   }
   page.append(onboardingCard() || '');
   if (!state.active) page.append(CO.deloadCard() || '');
@@ -511,10 +513,17 @@ function onboardingCard() {
     h('button', { class: 'btn ghost block', onclick: () => { state.onboardingHidden = true; save(); render(); } }, 'Ausblenden'));
 }
 
+const extraLabel = (x) => `${x.t === 'cardio' ? '🏃' : x.t === 'box' ? '🥊' : '➕'} ${S.extraName(x)}`;
+/** Boxtraining öffnen (beim ersten Mal mit Fragen zur Ausrüstung). @param {(started: boolean) => void} [then] */
+const startBox = (then) => BX.open({ blocked: blockedStart, go }, then);
+const boxButton = (onclick, cls = 'btn block left') => h('button', { class: cls, 'data-action': 'box-open', onclick },
+  h('span', { class: 'grow' }, h('div', {}, '🥊 Boxtraining'), h('div', { class: 'small muted' }, 'Runden-Timer mit Ansage')));
+
 function chooseDay() {
   openSheet('Extra-Training', (close) => h('div', { class: 'stack' },
     h('button', { class: 'btn primary block left', onclick: fresh(() => { close(); startCardio(); }) },
       h('span', { class: 'grow' }, h('div', {}, '🏃 Nur Cardio'), h('div', { class: 'small' }, 'Laufband, Rad, Crosstrainer …'))),
+    boxButton(fresh(() => { close(); startBox(); })),
     h('button', { class: 'btn block left', onclick: fresh(() => { close(); start(null); }) },
       h('span', { class: 'grow' }, h('div', {}, '➕ Freies Training'), h('div', { class: 'small muted' }, 'Übungen selbst zusammenstellen'))),
     h('div', { class: 'small muted' }, 'Oder eine Einheit aus deinem Plan:'),
@@ -528,13 +537,14 @@ function planExtra(date) {
   const add = (item, close) => {
     close();
     if (k === dayKey() && !state.active) {
-      return confirmSheet('Gleich starten?', 'Das Extra ist für heute. Willst du direkt loslegen?', 'Jetzt starten', fresh(() => (item.t === 'cardio' ? startCardio() : start(item.dayId))));
+      return confirmSheet('Gleich starten?', 'Das Extra ist für heute. Willst du direkt loslegen?', 'Jetzt starten', fresh(() => (item.t === 'cardio' ? startCardio() : item.t === 'box' ? startBox() : start(item.dayId))));
     }
     S.addExtra(date, item); render(); toast(`Eingeplant für ${title}`);
   };
   openSheet(`Extra für ${title}`, (close) => h('div', { class: 'stack' },
     h('button', { class: 'btn primary block left', onclick: () => add({ t: 'cardio' }, close) },
       h('span', { class: 'grow' }, h('div', {}, '🏃 Cardio'), h('div', { class: 'small' }, 'Laufband, Rad, Crosstrainer …'))),
+    boxButton(() => add({ t: 'box' }, close)),
     h('div', { class: 'small muted' }, 'Oder eine Einheit aus deinem Plan:'),
     S.planDays().map((d) => h('button', { class: 'btn block left', onclick: () => add({ t: 'day', dayId: d.id }, close) }, d.name)),
     k !== dayKey() ? null : h('button', { class: 'btn ghost block', onclick: fresh(() => { close(); start(null); }) }, '➕ Freies Training jetzt starten')));
@@ -542,6 +552,7 @@ function planExtra(date) {
 
 /** P0.1b.4 (B16): Ein eingeplantes Extra wird nur entfernt, wenn wirklich eine Session gestartet wurde. */
 function startExtra(date, x) {
+  if (x.t === 'box') { startBox((ok) => { if (ok === true) S.removeExtra(date, x.id); }); return false; }
   const ok = x.t === 'cardio' ? startCardio() : start(x.dayId);
   if (ok === true) S.removeExtra(date, x.id);
   return ok === true;
@@ -554,7 +565,7 @@ function startCardio() {
   // P0.1b.2: bei aktueller Stop-/Dringend-/Notfallmeldung kein Start, Sicherheitsinformation zuerst.
   // P0.1b.3 (B12.1): Startsperre ZUERST – vorher wird keine Übung dauerhaft angelegt.
   if (!S.startSession(null)) { blockedStart(); return false; }
-  const cardio = Object.values(state.exercises).find((e) => e.type === 'cardio') || S.addExercise('Cardio', 'cardio');
+  const cardio = Object.values(state.exercises).find((e) => e.type === 'cardio' && !e.box) || S.addExercise('Cardio', 'cardio');
   state.active.dayName = 'Cardio';
   state.active.entries = [S.newEntry(cardio.id, ['20-30 Min'])];
   save();
@@ -767,7 +778,7 @@ function renderTraining() {
           plan.next ? h('p', { class: 'muted small' }, `Als Nächstes: ${S.WEEKDAYS[plan.nextWeekday]} – ${plan.next.name}`) : null),
       extras.length ? h('div', { class: 'card stack' }, h('div', { class: 'muted small' }, 'Heute extra eingeplant'),
         extras.map((x) => h('button', { class: 'btn block left', onclick: fresh(() => startExtra(new Date(), x)) },
-          h('span', { class: 'grow' }, x.t === 'cardio' ? '🏃 Cardio' : `➕ ${S.extraName(x)}`), h('span', {}, 'Start ›')))) : null,
+          h('span', { class: 'grow' }, extraLabel(x)), h('span', {}, 'Start ›')))) : null,
       coachSection('training'),
       weekAheadCard(),
       azmSection('training'),
@@ -776,6 +787,7 @@ function renderTraining() {
       h('div', { class: 'card stack' }, h('h2', {}, main ? 'Oder etwas anderes' : 'Training starten'),
         h('button', { class: 'btn block left', onclick: fresh(startCardio) },
           h('span', { class: 'grow' }, h('div', {}, '🏃 Nur Cardio'), h('div', { class: 'small muted' }, 'Laufband, Rad, Crosstrainer …'))),
+        boxButton(fresh(() => startBox())),
         h('button', { class: 'btn block left', onclick: fresh(() => start(null)) },
           h('span', { class: 'grow' }, h('div', {}, '➕ Freies Training'), h('div', { class: 'small muted' }, 'Übungen selbst zusammenstellen'))),
         S.planDays().filter((d) => (!main || d.id !== main.id) && (!epToday || d.engine !== epToday)).map((d) =>
@@ -783,6 +795,7 @@ function renderTraining() {
             h('span', { class: 'grow' }, h('div', {}, d.name), h('div', { class: 'small muted' }, `${d.engine ? (d.engine.exercises || []).length : d.items.length} Übungen`)), h('span', { class: 'muted' }, '›')))),
       recentSessions());
   }
+  if (BX.isRunning()) return BX.view({ finish, report: SCU.entryButton(() => state, 'session') });
   if (notice) stopTimer(); // keine Pausen-Uhr „los!“ bei Stop/Dringend/Notfall
   keepAwake(!s.pausedAt && !notice);
   // Fortsetzen nur ohne aktuelle Meldung; der Rückgabewert von togglePause zählt (Gate in store.togglePause).
@@ -898,7 +911,9 @@ function entryCard(e, i) {
     // Steigerungsvorschlag der Engine direkt an der Übung (nur mit Engine-Schalter und ohne aktuelle Sicherheitsmeldung).
     if (AZM_ENGINE_UI && !azmUi) azmSection('load');
     const ph = AZM_ENGINE_UI && azmUi && !SG.currentNotice(state) ? azmUi.trainingHint(exo) : null;
-    if (ph) card.append(ph);
+    // Schultern/Arme noch vom Boxen belastet: Hinweis statt Steigerungsvorschlag (eine bereits bestätigte Steigerung bleibt sichtbar).
+    const bh = ph && ph.dataset.code === 'AZM_TRAIN_PROG_ACCEPTED' ? null : BX.loadHint(exo);
+    if (bh || ph) card.append(bh || ph);
     if (e.sets.some((x) => x.up && !x.done) && SG.released(SG.gate(state, 'app.progressionBadge'))) card.append(h('div', { class: 'up-hint' }, '↑ Letztes Mal alle Ziel-Wdh. geschafft: Gewicht ist um einen Schritt erhöht.'));
     let n = 0;
     e.sets.forEach((set, si) => {
@@ -922,6 +937,7 @@ function entryCard(e, i) {
 }
 
 function histLine(entry) {
+  if (entry.cardio && entry.box) return BX.line(entry);
   if (entry.cardio) return `${entry.cardio.min} Min. ${entry.cardio.device}${entry.cardio.hr ? `, Puls ${entry.cardio.hr}` : ''}`;
   return workingSets(entry).map((x) => (x.w ? `${fmtKg(x.w)}×${x.r}` : `${x.r}`)).join(' · ');
 }
@@ -1104,7 +1120,7 @@ function cardioBlock(e) {
   const upd = (field, fn, allowDone = false) => { if (!ok(allowDone)) return discardStale(); fn(); if (field) markManual(c, field); save(); render(); };
   const rel = SG.released(SG.gate(state, 'app.newEntry.cardio'));
   return h('div', { class: 'stack' },
-    h('div', { class: 'chips' }, DEVICES.map((d) =>
+    BX.isBoxEx(e.exId) ? null : h('div', { class: 'chips' }, DEVICES.map((d) =>
       h('button', { class: `chip ${c.device === d ? 'sel' : ''}`, disabled: c.done, onclick: () => upd(null, () => { c.device = d; }) }, d))),
     h('div', { class: 'set' },
       h('div', { class: 'set-label' }, h('b', {}, '⏱')),
@@ -1363,14 +1379,14 @@ function finish() {
     const wrap = h('div', { class: 'stack' });
     // R-07: replaceChildren flacht Arrays nicht ab und macht aus null Text („[object HTMLButtonElement]“, „null“) → über h() gebündelt.
     const draw = () => wrap.replaceChildren(...[
-      open ? h('p', { class: 'muted' }, `${open} Übung(en) noch offen. Offene Sätze werden nicht gespeichert.`)
+      s.box ? BX.finishRows(s, draw) : open ? h('p', { class: 'muted' }, `${open} Übung(en) noch offen. Offene Sätze werden nicht gespeichert.`)
         : h('p', {}, SG.currentNotice(state) ? 'Alle Einträge sind erfasst.' : 'Stark! Alle Übungen erledigt. 💪'),
       post.length ? h('div', { class: 'stack', 'data-code': 'SUPP_POST' }, h('div', { class: 'group-label' }, 'Nach dem Training'), post.map((x) => suppRow(x, draw))) : null,
       h('button', { class: 'btn primary block big', onclick: () => {
         close();
         // P0.1b.4 (B16): veralteter Dialog beendet nie eine andere (neuere) Session.
         if (state.active !== s) return discardStale();
-        stopTimer(); keepAwake(false);
+        stopTimer(); keepAwake(false); BX.settle(s);
         const done = S.finishSession(s);
         // P0.1b.5 (B19): Prüfung vor dem Abschluss gescheitert → nichts ausgewertet, Aufzeichnung bleibt offen.
         if (!done && state.active === s) { toast('Konnte nicht abgeschlossen werden. Die Aufzeichnung bleibt unverändert offen.'); return render(); }
@@ -1383,7 +1399,7 @@ function finish() {
         if (state.active !== s) return discardStale();
         confirmSheet('Training verwerfen?', 'Alle Einträge dieses Trainings werden gelöscht.', 'Verwerfen', () => {
           if (!S.discardSession(s)) return discardStale();
-          stopTimer(); keepAwake(false); go('#/');
+          stopTimer(); keepAwake(false); BX.discard(); go('#/');
         }, true);
       } }, 'Training verwerfen')].filter(Boolean));
     draw();
@@ -1429,14 +1445,16 @@ function showSummary(s) {
       if (v0 && v1 > v0) better.push(`${exo.name} +${Math.round((v1 / v0 - 1) * 100)} %`);
     }
   }
+  const box = BX.boxEntry(s);
   const fmtVol = (v) => (v >= 1000 ? `${(Math.round(v / 100) / 10).toLocaleString('de-DE')} t` : `${Math.round(v)} kg`);
   const fresh = CO.checkBadges();
   const diff = prevVol ? Math.round((vol / prevVol - 1) * 100) : null;
-  const text = [`💪 ${s.dayName} erledigt!`, `⏱ ${mins} Min · ${sets} Sätze · ${fmtVol(vol)} bewegt`,
+  const text = [`💪 ${s.dayName} erledigt!`, box ? `🥊 ${BX.line(box)}` : `⏱ ${mins} Min · ${sets} Sätze · ${fmtVol(vol)} bewegt`,
     diff != null ? `📈 ${diff >= 0 ? '+' : ''}${diff} % Volumen zum letzten Mal` : null,
     prs.length ? `🏆 Neue Bestwerte: ${prs.join(', ')}` : null, fresh.length ? `🎖 ${fresh.map((b) => `${b.emo} ${b.name}`).join(', ')}` : null, `🔥 Serie: ${S.streak()}`, '— AZM'].filter(Boolean).join('\n');
   openSheet('Stark, gespeichert ✓', h('div', { class: 'stack' },
-    h('div', { class: 'stats' }, stat(`${mins}`, 'Minuten'), stat(`${sets}`, 'Sätze'), stat(fmtVol(vol), 'bewegt')),
+    box ? BX.summary(box, stat) : null,
+    box && !sets ? null : h('div', { class: 'stats' }, stat(`${mins}`, 'Minuten'), stat(`${sets}`, 'Sätze'), stat(fmtVol(vol), 'bewegt')),
     diff != null ? h('p', { class: `small ${diff >= 0 ? 'ok' : 'muted'}` }, `${diff >= 0 ? '📈' : '📉'} ${diff >= 0 ? '+' : ''}${diff} % Volumen im Vergleich zum letzten ${s.dayName} (${fmtDate(prev.start)})`) : null,
     prs.length ? h('div', {}, h('div', { class: 'group-label' }, '🏆 Neue Bestwerte'), prs.map((p) => h('div', {}, p))) : null,
     better.length ? h('div', {}, h('div', { class: 'group-label' }, 'Besser als letztes Mal'), better.map((p) => h('div', { class: 'small' }, p))) : null,
@@ -1458,7 +1476,8 @@ let lastMore = false;
 function sessionStats(s) {
   const mins = Math.round(S.activeMs(s) / 60000);
   const sets = (s.entries || []).reduce((n, e) => n + workingSets(e).length, 0);
-  return `${mins} Min · ${sets} Sätze`;
+  const box = BX.boxEntry(s);
+  return box && !sets ? BX.line(box) : `${mins} Min · ${sets} Sätze`;
 }
 function setLine(x) {
   const rir = Number.isInteger(x.rir) ? ` · RIR ${x.rir === 5 && x.rirAtLeast ? '5+' : x.rir}` : '';
@@ -1550,7 +1569,9 @@ function renderProgress(arg) {
   page.append(I.weekReviewCard());
   page.append(CO.monthReportCard());
   page.append(CO.badgesCard());
-  page.append(I.musclesCard());
+  const muscles = I.musclesCard();
+  const boxWeek = BX.weekLine(Date.now() - 7 * 864e5); if (boxWeek) muscles.append(boxWeek);
+  page.append(muscles);
   page.append(P.photosCard());
   page.append(bodyweightProgress());
   page.append(I.measuresCard());
@@ -1736,7 +1757,7 @@ function showDay(date) {
   if (isFutureOrToday && extras.length) {
     body.append(h('div', { class: 'card inner stack' }, h('div', { class: 'muted small' }, 'Extra geplant'),
       extras.map((x) => h('div', { class: 'row', style: 'gap:8px' },
-        h('span', { class: 'grow' }, x.t === 'cardio' ? '🏃 Cardio' : `➕ ${S.extraName(x)}`),
+        h('span', { class: 'grow' }, extraLabel(x)),
         k === dayKey() && !state.active ? h('button', { class: 'btn primary', onclick: fresh(() => { closeSheet(); startExtra(date, x); }) }, 'Start') : null,
         h('button', { class: 'btn icon', 'aria-label': 'Entfernen', onclick: () => { S.removeExtra(date, x.id); closeSheet(); showDay(date); render(); } }, '✕')))));
   }
@@ -1799,6 +1820,7 @@ function renderSettings() {
   const page = h('div', { class: 'page' }, h('div', { class: 'top' }, h('h1', {}, 'Profil')));
   page.append(coachSection('profile') || '');
   page.append(azmSection('profile') || '');
+  page.append(BX.profileCard() || '');
   page.append(h('div', { class: 'card stack' }, h('h2', {}, 'Geschlecht'),
     h('p', { class: 'small muted' }, 'Bestimmt die Hintergrundbilder in der ganzen App.'),
     genderPicker(state.profile.gender || genderOf(), setGender)));
@@ -2342,6 +2364,8 @@ F.setRerender(() => render());
 AI.setRerender(render);
 M.setRerender(render);
 CO.setRerender(render);
+BX.setRerender(() => { if (document.getElementById('sheet').hidden) render(); });
+F.setActivityCard(BX.foodCard);
 B.setRerender(() => { if (document.getElementById('sheet').hidden && (location.hash === '' || location.hash === '#/' || location.hash.startsWith('#/buddy') || location.hash.startsWith('#/settings'))) render(); });
 P.setRerender(() => { if (location.hash.startsWith('#/progress') && document.getElementById('sheet').hidden) render(); });
 C.setOnChange((what) => {

@@ -1040,3 +1040,17 @@ body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-are
 /* Aktueller Satz (15.12.): gleicher Rahmen wie ein abgehakter Satz, RIR direkt darunter */
 .set.current { background: rgba(200,169,138,.3); box-shadow: var(--press); }
 .rir-row.missing .rir-chip { box-shadow: 0 0 0 2px #b4532a inset; }
+
+/* Boxtraining: Runden-Uhr (aus der Entfernung lesbar), Ansage, Anstrengung */
+.box-clock { padding: 24px 18px; align-items: center; text-align: center; gap: 8px; }
+.box-clock h2 { font-size: 24px; color: inherit; }
+body.bg-on .page .card.box-clock.round { background: linear-gradient(145deg, #7a5540, #3e2a1f); color: #f6ede2; }
+body.bg-on .page .card.box-clock.rest { background: linear-gradient(145deg, #6d9a61, #3f6137); color: #fff; }
+.box-k { font-weight: 700; font-size: 17px; }
+.box-time { font-family: var(--num); font-weight: 800; font-size: clamp(84px, 30vw, 132px); line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.box-bar { width: 100%; height: 8px; border-radius: 4px; background: rgba(127,110,95,.28); overflow: hidden; }
+.box-bar i { display: block; height: 100%; border-radius: 4px; background: currentColor; }
+.box-line { min-height: 2.5em; display: grid; place-items: center; font-size: 25px; font-weight: 800; line-height: 1.25; }
+.box-ctl { display: grid; grid-template-columns: 64px 1fr 64px; gap: 12px; }
+.box-ctl .btn { min-height: 60px; font-size: 18px; padding: 0; }
+.box-effort { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
